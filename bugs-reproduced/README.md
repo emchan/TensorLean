@@ -91,4 +91,4 @@ B1-3 3/3 on Intel UHD 630 in-container (host: also 3/3 on RTX)
 ```
 
 Environment: RTX 3060 + Intel UHD 630, driver 620.73.04, torch 2.7.1 (image),
-SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../BUGS.md`.
+SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../spir-v/BUGS.md`.

@@ -5,7 +5,7 @@ Evidence depths: *code* = source line re-checked directly · *repro* = executabl
 reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream issue
 **filed before our audit** (non-circular corroboration).
 
-Full evidence: ggml findings in `spir-v/FINDINGS.md`; attention-ecosystem audit in
+Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit in
 `/home/opencode/attn-audit/FINDINGS.md` (+ `repro/` with 3 scripts and outputs).
 
 ---
@@ -94,7 +94,7 @@ round-trip ≤ scale/2.
 
 ---
 
-## B. ggml Vulkan flash-attention (live + model campaign; detail in `spir-v/FINDINGS.md`)
+## B. ggml Vulkan flash-attention (live + model campaign; detail in `FINDINGS.md`)
 
 ### B1. "f32acc" path stores f16-quantized outputs — **CONFIRMED · REPRODUCED (Intel + NVIDIA)**
 - Every nonzero O cell in all 60 device dumps lies on the f16 grid although binding 5 is
@@ -108,7 +108,7 @@ round-trip ≤ scale/2.
   Mesa/Intel and NVIDIA proprietary**; narrowed: the Q8 dequant `d*qs` multiply rounds RNE
   correctly on both drivers → anomaly is specific to that `OpFConvert` site.
 - **repro** ✅ device dumps + fixtures (`shapes/{neg,negswap,negv21,disc*,ndisc*}`) —
-  root cause open (see `spir-v/BACKLOG.md` §A).
+  root cause open (see `BACKLOG.md` §A).
 
 ### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA)**
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
@@ -149,7 +149,7 @@ stride laws like `cell(r,d) = 64·N·r+d`, tuner spec tables) is a candidate bug
 When model and device disagree, either our fixture/model is wrong — twice already: the
 byte-grid aliasing and the single-lane col_tid coverage, each fix sharpening the model —
 or the *implementation* is wrong (B1, B2). The proof infrastructure is the divergence
-detector; the adversarial tests in `bugs-reproduced/` are the same
+detector; the adversarial tests in `../bugs-reproduced/` are the same
 reference-vs-implementation idea without the Lean.
 
 ## D. Verification methodology (how "confirmed" is earned)
@@ -166,7 +166,7 @@ reference-vs-implementation idea without the Lean.
 ## E. Open follow-ups
 
 - [ ] GPU execution pass for A5 (and A1/A2 re-verification on our RTX 3060) once a
-      torch+CUDA wheel install is accepted (Tier 2 of `spir-v/BACKLOG.md`).
+      torch+CUDA wheel install is accepted (Tier 2 of `BACKLOG.md`).
 - [ ] File upstream issues for unreported findings (A6, A3, and B1/B3 to ggml) —
       needs maintainer-account go-ahead.
 - [ ] Tier-0 adversarial harness + the3 NumPy repros: vendor from
@@ -295,11 +295,11 @@ Expected effect: output error drops from ≤ 8616 f32-ULPs to f32-rounding dista
 the f16-grid property (Finding 1) disappears. Alternative (if f16 output is actually
 acceptable downstream): change the declared `D_TYPE` to `float16_t` so the contract
 matches reality — but that changes ggml's public behavior, so the widen-first fix is
-preferred. Report to ggml upstream using `bugs-reproduced/test6_ggml_vulkan.py` as the
+preferred. Report to ggml upstream using `../bugs-reproduced/test6_ggml_vulkan.py` as the
 minimal repro (it demonstrates the f16 grid on both Intel and NVIDIA).
 
 ### B2 — Lfrcp rounding anomaly (root cause open → fix after diagnosis)
-1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` as the minimal
+1. **Immediate**: ship `../bugs-reproduced/test6_ggml_vulkan.py` as the minimal
    cross-vendor repro (same wrong value on Mesa/Intel and NVIDIA proprietary) and
    report to both Mesa and NVIDIA — cross-stack agreement on an RTE violation points
    into the shared emitted sequence rather than one driver.
@@ -327,10 +327,10 @@ wrong answer into a loud configuration error and documents the invariant.
 
 ---
 
-## G. Reproduction kit (`bugs-reproduced/`) — documented + reference run
+## G. Reproduction kit (`../bugs-reproduced/`) — documented + reference run
 
 Self-contained tests for every bug above, pinned to the audited sources, with a
-Dockerfile and container commands (full docs: `bugs-reproduced/README.md`).
+Dockerfile and container commands (full docs: `../bugs-reproduced/README.md`).
 
 **Reference run: 2026-12-24 — 11 reproduced, 0 test errors** (`run_all.sh` exits with
 the number reproduced; 98 = a test crashed). Environment: RTX 3060 + Intel UHD 630,

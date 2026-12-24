@@ -99,6 +99,7 @@ Bugs found so far (evidence: `FINDINGS.md`):
 | `COMPLETE-MODEL.md` | end-to-end proof model + obligations |
 | `PROGRESS.md` | authoritative done/open state, evidence commands |
 | `FINDINGS.md` | bug findings + clean campaigns, with evidence |
+| `BUGS.md` | confirmed-bug register: verification status, independent-finder links, proposed fixes, reproduction-kit results |
 | `BACKLOG.md` | ordered queue: proof items + attention-implementation audit (tiers 0–4) |
 | `INVESTIGATION.md` | history / original gap analysis |
 | `references/` | shader sources, `.spv`/`.spvasm` evidence, instance JSONs (untracked) |
