@@ -5,8 +5,9 @@ Evidence depths: *code* = source line re-checked directly · *repro* = executabl
 reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream issue
 **filed before our audit** (non-circular corroboration).
 
-Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit in
-`/home/opencode/attn-audit/FINDINGS.md` (+ `repro/` with 3 scripts and outputs).
+Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit report in
+`/home/opencode/attn-audit/FINDINGS.md` (external, not yet vendored); the original
+NumPy repros + captured outputs are checked in at `../bugs-reproduced/repro/`.
 
 ---
 
@@ -169,8 +170,10 @@ reference-vs-implementation idea without the Lean.
       torch+CUDA wheel install is accepted (Tier 2 of `BACKLOG.md`).
 - [ ] File upstream issues for unreported findings (A6, A3, and B1/B3 to ggml) —
       needs maintainer-account go-ahead.
-- [ ] Tier-0 adversarial harness + the3 NumPy repros: vendor from
-      `/home/opencode/attn-audit/` into this repo (home TBD).
+- [x] The3 NumPy repros + `outputs.txt` vendored into `../bugs-reproduced/repro/`
+      (2026-12-24). [ ] Still open: the rest of the Tier-0 adversarial harness
+      (the shared reference suite beyond these three scripts) from
+      `/home/opencode/attn-audit/`, and vendoring the full audit `FINDINGS.md`.
 
 ---
 

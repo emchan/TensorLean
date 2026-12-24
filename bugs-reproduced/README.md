@@ -92,3 +92,7 @@ B1-3 3/3 on Intel UHD 630 in-container (host: also 3/3 on RTX)
 
 Environment: RTX 3060 + Intel UHD 630, driver 620.73.04, torch 2.7.1 (image),
 SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../spir-v/BUGS.md`.
+
+`repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
+repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with
+their captured results — they run with plain NumPy, no GPU needed.
