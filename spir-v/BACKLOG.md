@@ -13,12 +13,16 @@ exploration/audit dimension and cross-links.
 - [ ] Scalar path full properties: bounds/index safety, shared-memory DRF/barrier ordering,
       termination, functional equivalence to `SpecFA` (online-softmax invariant), numeric tolerance
       (PROGRESS §6 item 611).
-- [~] RTX coopmat/tensor-core instance-level refinement: (a) coopmat tile mul-add fragment
-      refines spec dot/accum, (b) whole-cm2-shader `Run = RunModel`, (c) cross-lane workgroup
-      memory in `Lanes.lean` (PROGRESS 612/623) — **background agent** (`ses_d56568efcffeeh3awghHjv2QX6`).
+- [~] RTX coopmat instance-level refinement — **partial** (2026-12-24): done — MulAdd →
+      SpecFA bridge + offset-cancellation theorem (`CoopMatBridge.lean`), SIMT termination +
+      8-lane butterfly + `WGMem` barrier layer (`Lanes.lean`), instance facts incl. the
+      machine-checked past-KV precondition (`Cm2Instance.lean`); **remaining** — cm2
+      interpreter + concrete `ExpLR` instantiation (PROGRESS 612/623).
 - [ ] `emittedImplementsModel` discharged for the RTX instance (PROGRESS 564).
-- [~] Live runtime confirmation of `device->coopmat2` on RTX 3060 (PROGRESS 72) — same agent, phase 1
-      (cm2 smoke test: addressing questions `tensorLayoutK/Q`, `end_j` bound, M constant, O layout).
+- [x] Live runtime confirmation of `device->coopmat2` on RTX 3060 (2026-12-24): pipeline
+      created with all three coopmat extensions, the 41-site module executes
+      (`live/out/cm2_run.log`); addressing laws (Q/K/V bytes, O cell law, loop bounds,
+      `FATTN_KQ_MAX_OFFSET`) derived from spec+spvasm and device-verified; PROGRESS 72 closed.
 - [ ] Split-K: pass-1 partials + pass-2 LSE merge = `SpecFA` (only if selected; PROGRESS 613).
 - [ ] `tolerance` obligation: needs Mathlib **or** hand-developed FP-envelope lemmas (user decision).
 - [ ] Measured f16-*accumulation* error at production KV=1024 (Finding 1 tail — untested; current

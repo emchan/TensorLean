@@ -118,6 +118,27 @@ round-trip ≤ scale/2.
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
   ggml push uses `split_kv = 1`; not a production bug, a silent-corruption trap.
 
+### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths)**
+- The KV column loop rounds up to a whole `Bc` tile (`end_j = CEIL_DIV(min(KV,
+  split_kv), Bc)`), so with `KV_bounds_check` off (the audited instances) the shader
+  reads **K/V rows beyond the logical KV tensor**. Twin fixtures `kv100`/`kv100z`
+  (same logical KV, `KV=100`, `Bc=64`) give different O — `1.0` vs
+  `1.1105042695999146` — and `live/cm2_model.py` reproduces **both bit-exactly**, so
+  these are deterministic out-of-tensor reads, not noise.
+- Affects **FA_SCALAR and FA_COOPMAT2 alike**; common KV sizes (1024) are `Bc`
+  multiples, but any ragged/short KV hits it.
+- **code** ✅ loop-bound derivation from spvasm + ggml source · **repro** ✅ twin
+  fixtures + bit-exact model · **independent**: none (ours to file).
+  Evidence: `FINDINGS.md` §8.3, `live/out/cm2__kv100{,z}.bin`.
+
+### B5. `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060)**
+- A push with `nek2 > neq2` drives `rk2 = neq2 / nek2` to **0**, so the subsequent
+  `iq2 / rk2` is division-by-zero UB → the device is lost, reproducibly (evidence
+  `live/out/div0_ub.log`). Production is safe only because ggml guarantees K-heads ≤
+  Q-heads — the shader itself has no guard.
+- **code** ✅ · **repro** ✅ device-lost log · **independent**: none (ours to file).
+  Evidence: `FINDINGS.md` §8.11.
+
 ### Clean campaigns (no bug)
 Async ordering (300 re-dispatches ×2 GPUs, `FLAKY=0`); OOB canary clean + `global_row < N`
 guard live-verified; N/KV boundary shapes; Q8_0 KV decode **30/30 bit-exact vs F16**
@@ -331,6 +352,27 @@ Fix at the host, where the invalid config is created (production never sets
 loop bound `max(k_num, 1)` — but the host assert is preferable: it turns a silent
 wrong answer into a loud configuration error and documents the invariant.
 
+### B4 — KV overrun (ours)
+Keep the existing bounds machinery on even when `KV_bounds_check` is disabled in these
+instances — per-column guard in the KV loop body:
+```diff
+     uint32_t kcol;
+-    if (fa_kv_index(j * Bc + c, kcol)) { ... read row kcol ... }
++    if (fa_kv_index(j * Bc + c, kcol) && kcol < p.KV) { ... read row kcol ... }
+```
+(host-side alternative: pad/round `KV` up to a multiple of `Bc` before dispatch — the
+guard is preferred: it fixes the general case, including `split_kv` tiling).
+
+### B5 — division by zero (ours)
+```diff
+-    uint32_t rk2 = neq2 / nek2;        // nek2 > neq2  ->  0  ->  iq2 / 0  =  UB
++    uint32_t rk2 = neq2 / max(nek2, 1u);
++    rk2 = max(rk2, 1u);
+```
+plus a host-side `GGML_ASSERT(p.nek2 <= p.neq2)` at push setup — ggml already
+maintains the invariant; making it explicit turns a future violation from a
+device-lost into a loud config error.
+
 ---
 
 ## G. Reproduction kit (`bugs-reproduced/`) — documented + reference run
@@ -367,6 +409,10 @@ podman run --rm --shm-size=2g \
   bugs-reproduced
 # Intel-only (Vulkan + CPU): podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
 ```
+
+B4/B5 were found by the follow-on cm2 campaign and are exercised by the live harness
+(`live/mkcm2.py` + dumps in `live/out/cm2__*`), not by the kit's `test6` (which covers
+B1-B3).
 
 Engineering notes from the reference run (documented in the kit README): podman mounts
 a symlinked `-v` source as a *dangling* link (mount `readlink -f` output under both
