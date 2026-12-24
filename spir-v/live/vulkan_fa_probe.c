@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #define BUF_SIZE (64 * 1024)
 #define NBUF 10
@@ -43,6 +44,7 @@ int main(int argc, char **argv) {
     const char *qPath = NULL, *kPath = NULL, *vPath = NULL, *outPath = NULL;
     uint32_t dx = 1, dy = 1, dz = 1;
     int listOnly = 0, nRepeat = 1, canary = 0;
+    uint32_t reqSubgroup = 0;
     size_t dumpBytes = 8192, canaryFrom = 8192;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--list")) listOnly = 1;
@@ -60,6 +62,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--canary")) canary = 1;
         else if (!strcmp(argv[i], "--dump")) dumpBytes = (size_t)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--canary-from")) canaryFrom = (size_t)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--required-subgroup")) reqSubgroup = (uint32_t)atoi(argv[++i]);
         else { fprintf(stderr, "unknown arg %s\n", argv[i]); return 2; }
     }
     if (dumpBytes > BUF_SIZE) dumpBytes = BUF_SIZE;
@@ -123,6 +126,7 @@ int main(int argc, char **argv) {
         "VK_KHR_cooperative_matrix",
         "VK_NV_cooperative_matrix2",
         "VK_EXT_cooperative_matrix_maintenance1",
+        "VK_EXT_subgroup_size_control",
     };
     const char *enabledExts[8]; uint32_t nEnabled = 0;
     printf("DEVICE_EXTENSIONS_ENABLED=");
@@ -134,25 +138,46 @@ int main(int argc, char **argv) {
             }
     printf("\n");
 
+    bool hasCoopmatKhr = false, hasSubgroupCtl = false;
+    for (uint32_t i = 0; i < nEnabled; i++) {
+        if (!strcmp(enabledExts[i], "VK_KHR_cooperative_matrix")) hasCoopmatKhr = true;
+        if (!strcmp(enabledExts[i], "VK_EXT_subgroup_size_control")) hasSubgroupCtl = true;
+    }
     VkPhysicalDeviceVulkanMemoryModelFeatures mmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES};
     VkPhysicalDevice16BitStorageFeatures f16s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
     VkPhysicalDevice8BitStorageFeatures f8s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
     VkPhysicalDeviceFloat16Int8FeaturesKHR f16i8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT16_INT8_FEATURES_KHR};
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR cmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+    VkPhysicalDeviceSubgroupSizeControlFeaturesEXT sscf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES_EXT};
     VkPhysicalDeviceFeatures2 sup2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     sup2.pNext = &mmf; mmf.pNext = &f16s; f16s.pNext = &f8s; f8s.pNext = &f16i8;
+    f16i8.pNext = &cmf; cmf.pNext = &sscf;
     vkGetPhysicalDeviceFeatures2(pd, &sup2);
 
     VkPhysicalDeviceVulkanMemoryModelFeatures emmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES};
     VkPhysicalDevice16BitStorageFeatures ef16s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
     VkPhysicalDevice8BitStorageFeatures ef8s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
     VkPhysicalDeviceFloat16Int8FeaturesKHR ef16i8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT16_INT8_FEATURES_KHR};
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR ecmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+    VkPhysicalDeviceSubgroupSizeControlFeaturesEXT esscf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES_EXT};
     emmf.pNext = &ef16s; ef16s.pNext = &ef8s; ef8s.pNext = &ef16i8;
+    ef16i8.pNext = &ecmf; ecmf.pNext = &esscf;
     emmf.vulkanMemoryModel = mmf.vulkanMemoryModel;
     ef16s.storageBuffer16BitAccess = f16s.storageBuffer16BitAccess;
     ef8s.storageBuffer8BitAccess = f8s.storageBuffer8BitAccess;
     ef16i8.shaderFloat16 = f16i8.shaderFloat16;
-    printf("FEATURES_ENABLED=vulkanMemoryModel=%u storageBuffer16BitAccess=%u storageBuffer8BitAccess=%u shaderFloat16=%u\n",
-           emmf.vulkanMemoryModel, ef16s.storageBuffer16BitAccess, ef8s.storageBuffer8BitAccess, ef16i8.shaderFloat16);
+    if (hasCoopmatKhr) {
+        ecmf.cooperativeMatrix = cmf.cooperativeMatrix;
+        /* keep robust-buffer-access behavior consistent with feats.robustBufferAccess below */
+        ecmf.cooperativeMatrixRobustBufferAccess = cmf.cooperativeMatrixRobustBufferAccess;
+    }
+    if (hasSubgroupCtl) {
+        esscf.subgroupSizeControl = sscf.subgroupSizeControl;
+        esscf.computeFullSubgroups = sscf.computeFullSubgroups;
+    }
+    printf("FEATURES_ENABLED=vulkanMemoryModel=%u storageBuffer16BitAccess=%u storageBuffer8BitAccess=%u shaderFloat16=%u cooperativeMatrix=%u subgroupSizeControl=%u\n",
+           emmf.vulkanMemoryModel, ef16s.storageBuffer16BitAccess, ef8s.storageBuffer8BitAccess, ef16i8.shaderFloat16,
+           ecmf.cooperativeMatrix, esscf.subgroupSizeControl);
 
     VkPhysicalDeviceFeatures feats = {0};
     feats.robustBufferAccess = VK_TRUE;   // tiny fixture may read outside logical extents
@@ -244,6 +269,11 @@ int main(int argc, char **argv) {
 
     VkPipelineShaderStageCreateInfo stageInfo = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
         NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, sm, "main", &specInfo};
+    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rssci = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO};
+    if (reqSubgroup) {
+        rssci.requiredSubgroupSize = reqSubgroup;
+        stageInfo.pNext = &rssci;
+    }
     VkComputePipelineCreateInfo cpci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL,
         0, stageInfo, pl, VK_NULL_HANDLE, -1};
     VkPipeline pipeline;
