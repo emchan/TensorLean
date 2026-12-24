@@ -108,8 +108,11 @@ round-trip ≤ scale/2.
   rows (incl. near-halfway .905/.99) prove RNE on the same instruction; **bit-identical on
   Mesa/Intel and NVIDIA proprietary**; narrowed: the Q8 dequant `d*qs` multiply rounds RNE
   correctly on both drivers → anomaly is specific to that `OpFConvert` site.
-- **repro** ✅ device dumps + fixtures (`shapes/{neg,negswap,negv21,disc*,ndisc*}`) —
-  root cause open (see `BACKLOG.md` §A).
+- **repro** ✅ device dumps + fixtures — every diagnostic row (`neg`, `negswap`,
+  `negv21`, `disc1`-`disc4`, `ndisc1`-`ndisc3`) is regenerable from tracked code via
+  `live/mkfixtures.py` (rows added 2026-12-24; the originals were untracked
+  ad-hoc files under the gitignored `fixtures/shapes/`) — root cause open
+  (see `BACKLOG.md` §A).
 
 ### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA)**
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production

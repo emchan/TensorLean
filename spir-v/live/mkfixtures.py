@@ -49,6 +49,19 @@ ROWS = {
     # V-side dequant rounding probe: f16(32.484375) rounds RNE to 32.5
     # (the Q8 d*qs midpoint must reproduce this bit-exactly)
     "vmult": ([2, 0], [3, 32.484375]),
+
+    # Diagnostic rows for the RNE/RTZ campaign (FINDINGS.md, BUGS.md B2):
+    # discriminating score patterns that separate round-to-nearest-even from
+    # round-toward-zero at the Lfrcp OpFConvert site.
+    "disc1":  ([0, 1], [1, 1]),
+    "disc2":  ([0, 1], [2, 3]),
+    "disc3":  ([5, 2], [1, 4]),
+    "disc4":  ([3, 0], [4, 4]),
+    "ndisc1": ([-4, 0], [1, 1]),
+    "ndisc2": ([-4, 0], [1, 2]),
+    "ndisc3": ([-4, 0], [1, 3]),
+    "negswap": ([0, -2], [1, 3]),
+    "negv21": ([0, -2], [2, 1]),
 }
 
 def f32(x: float) -> bytes:
