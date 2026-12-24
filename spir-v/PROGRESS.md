@@ -28,7 +28,7 @@
 
 ### In progress / not finished
 - **Task A (verify/)**: the full proof build runs in Podman (`tensorlean-verify`, job `20261221T071535Z`, log `verify/artifacts/verify-build-20261221T071535Z.log`, 45k+ lines, targets at [8373/8400]+). Static verification PASSED (`verify-static-20261221T071535Z.log`). Two failure classes were measured in this run and are addressed for the rerun: (a) 9 download/tool targets failed because the base image lacks `unzip` (cvc5 x8 + zipperposition) - `unzip` is now in `verify/run_verify_in_podman.sh`'s apt list; (b) 25 giant proof files were OOM-SIGKILLed (exit 137) under 6-way `lean` concurrency on this 31 GiB host - the script's in-container `LEAN_SLOTS` semaphore (present since 2026-12-21) plus a rerun with `LEAN_SLOTS=2` on a quiet machine addresses this, and the script resumes `proofs/.lake` from the previous archive so a rerun only rebuilds failures. The package `verify/artifacts/tensorlean-proofs-*.7z` is produced at the end of every run; per the task rule the script is rerun until the `.exitcode` is 0.
-- **Task B model proof**: **complete at the concrete-instance level** - `spir-v/lean/SpirvFA` (18 modules, 194 theorems, 0 `sorry`) models the emitted scalar SPIR-V end to end; `Run = RunModel` is discharged for 4 concrete instances (2 Intel rows + 2 RTX-scalar rows) and ggml's FA_SCALAR tuner/spec-constant table is machine-checked for this RTX 3060 (`SpirvFA.ScalarTuning`), and the cm2 path has spec-level cooperative-matrix semantics for all 41 emitted operation sites (`SpirvFA/CoopMatSites.lean` + `SpirvFA/CoopMatModel.lean`). Persisted build: `spir-v/artifacts/spirvfa-build-20261223T115300Z.log` (`SPIRVFA_BUILD_OK`, 20 jobs - includes `CoopMatSites`/`CoopMatModel`). Remaining gaps are the conditional/research items in section 6 and the definition of done (universal symbolic simulation, RTX cm2 coopmat semantics, DRF/tolerance, Split-K-if-selected, live-GPU confirmation).
+- **Task B model proof**: **complete at the concrete-instance level** - `spir-v/lean/SpirvFA` (19 modules, 263 theorems, 0 `sorry`) models the emitted scalar SPIR-V end to end; `Run = RunModel` is discharged for 4 concrete instances (2 Intel rows + 2 RTX-scalar rows) and ggml's FA_SCALAR tuner/spec-constant table is machine-checked for this RTX 3060 (`SpirvFA.ScalarTuning`), the cm2 path has spec-level cooperative-matrix semantics for all 41 emitted operation sites (`SpirvFA/CoopMatSites.lean` + `SpirvFA/CoopMatModel.lean`), the **cm2 tile-fragment bridge to SpecFA** (`SpirvFA/CoopMatBridge.lean`: MulAdd = exact dot/accum sums + offset-cancellation), **SIMT 8-lane reduction + barrier/shared-memory semantics** (`SpirvFA/Lanes.lean`) and **cm2 instance index-safety + past-KV precondition** (`SpirvFA/Cm2Instance.lean`) are proved. Persisted builds: `spir-v/artifacts/spirvfa-build-*.log` (`SPIRVFA_BUILD_OK`). Remaining gaps are the conditional/research items in section 6 and the definition of done (universal symbolic simulation, cm2 `Run = RunModel` — scoped in FINDINGS §8.10/PROGRESS §6, DRF/tolerance, Split-K-if-selected).
 - **Lean model check**: **completed** — `LEAN_CHECK_OK` obtained for `spir-v/model/ggml_flash_attn_vulkan.lean` with `leanprover/lean4:v4.34.1` (see section 0 below). The standalone script `./spir-v/run_model_lean_check_in_podman.sh` remains available for reproducible reruns; its earlier log (`spir-v/artifacts/lean-model-check-20261221T064048Z.log`) predates the final `StorageClass`/`MemoryEvent` fix.
 
 ## How Task A can help Task B (now)
@@ -69,8 +69,12 @@
 - [x] Variant/macro set identified (`vulkan-shaders-gen.cpp::process_shaders()`), flags bit meanings recorded.
 - [x] Verified from emitted SPIR-V: cm2 leaves `D_split/row_split/SubGroupSize/SHMEM_STAGING/
   LIMIT_OCCUPANCY_SHMEM/WorkGroupSize` **dead** (0 body refs) while the scalar module consumes all 18.
-- [ ] Runtime confirmation still open: actual `device->coopmat2` on RTX 3060, `aligned => Clamp=0`,
-  ggml fold/GQA tuning alternatives (`ggml-vulkan.cpp:11191-11214`), shared-memory fit.
+- [x] Runtime confirmation **partially closed (2026-12-24)**: `device->coopmat2` confirmed
+  live — the emitted `flash_attn_cm2.spv` pipeline is created and executes on the RTX 3060
+  with all three cooperative-matrix extensions enabled (`spir-v/live/out/cm2_run.log`,
+  FINDINGS §8.1). `aligned => Clamp=0` confirmed indirectly: Clamp=0 (KV_bounds_check off)
+  is what makes the past-KV read behave as measured (FINDINGS §8.3); ggml fold/GQA tuning
+  alternatives and shared-memory fit remain static (tuner transcribed in `ScalarTuning.lean`).
 
 Config frozen for both instances: `HSK=HSV=64, N=128, KV=1024, n_head=32, n_batch=1,
 Q=F32, K=V=F16, no mask/bias/sparse, gqa_ratio=1, split_k=1, GGML_PREC_F32`.
@@ -579,6 +583,106 @@ each `instance.json`.
   treatment; (b) the **O-address derivation** of `runOutput` (binding-5,
   offset-0 read of cell (r=0,d=0)) is asserted, not yet proved.
 - [x] For RTX coopmat path (if selected): add `KHR_cooperative_matrix` / `NV_cooperative_matrix2` spec-level semantics (`CoopMatModel`) for emitted ops only (2026-12-23): new modules `SpirvFA/CoopMatSites.lean` (41 operation sites sliced from the emitted `flash_attn_cm2.spv`, sha256 `18ecb5af...`, by the new `spir-v/gen_coopmat_sites.py`; `OpTypeTensorLayoutNV` x3 correctly excluded as a type declaration) + `SpirvFA/CoopMatModel.lean` (spec semantics over exact `Rat` for all six emitted opcodes: `mulAddKHR`, `lengthKHR`, `reduceNV` (Row/Column/RowAndColumn smear, as the `coopMatReduceNV` uses at flash_attn_cm2.comp:449/550 require), `perElementOpNV`, `loadTensorNV`/`storeTensorNV` with the NV tensor-view/decode flags folded into base/stride/elemBytes).  Machine-checked: coverage (`cm2_sites_all_modelled` - Lean decodes wordCount/opcode from the sliced first words itself), counts (`cm2_site_op_counts` = 18/9/7/3/3/1), word-shape validity, and 7 combinator sanity theorems (`mulAddKHR_ex`, `reduceNV_row_ex`, `lengthKHR_ex = 8*32 = 256`, load/store, ...).  What remains for the RTX instance is the *refinement* proof (item below), not the operation semantics.
+- [x] **LIVE cm2 (tensor-core) campaign on the RTX 3060 (2026-12-24) — full
+  runtime evidence + one bug found; details in FINDINGS §8:**
+  `live/mkcm2.py` (10 fixtures: addressing markers, N-tails, 2-tile rescale,
+  past-KV twins, head addressing, MulAdd-precision probe) + `live/cm2_model.py`
+  (bit-faithful model: f32 exp, f16 conversions, f16 O accumulator, f32 L)
+  + `run_cm2_in_podman.sh`; probe extended with `--dump/--canary-from` and
+  query-then-enable of the cooperative-matrix extensions/features.
+  Results: (1) **`device->coopmat2` runtime-confirmed** (pipeline with the 41
+  coopmat ops creates + runs); (2) addressing laws derived from the NV spec +
+  spvasm and **device-verified** (Q/K/V byte laws, O cell law
+  `o = (i*Br+r)*HSV*ne1 + iq2*HSV + d` with push `ne1 = n_heads, ne2 = N`
+  settled from `GGML_ASSERT(ne2 == N)` in ggml-vulkan.cpp); (3) **BUG**: with
+  `KV % Bc != 0` and Clamp=0 the shader reads K/V rows **past the logical KV
+  tensor** (twin fixtures kv100/kv100z differ 1.0 vs 1.1105042695999146,
+  model reproduces both bit-exactly) — affects both FA_SCALAR and FA_COOPMAT2;
+  (4) model matches **41271/41280 written cells (99.978%)** — residual ≤2
+  f16-ulp confined to softmax-peak rows, provably NOT any uniform IEEE f16
+  reduction, i.e. exactly the spec's "implementation-dependent order and
+  internal precision" for `OpCooperativeMatrixMulAddKHR` (bridge-lemma design
+  input); (5) cm2 output is **full f32** (off f16 grid), unlike scalar
+  Finding 1; (6) `REPEAT=300 FLAKY=0`, `CANARY_DIRTY=0`, N-tail guard exact;
+  (7) cross-path check: identical bytes+push through the scalar path gives
+  **rows1..63 = 1.03125 bit-exact on both paths** (layout law + input mapping
+  cross-validated) and row0 1.208984375 (scalar, f16 grid) vs 1.210981369
+  (cm2, f32) — same P/L, difference = documented f16-vs-f32 normalization.
+  Evidence: `spir-v/live/out/cm2_run.log`, `live/out/cm2__*.bin`,
+  `live/out/xscalar__basic.bin`, FINDINGS §8.
+- [x] **Lean Phase 2: bridge + SIMT/barrier semantics + cm2 instance facts
+  (2026-12-24; package 19 modules / 263 theorems / 0 `sorry`):**
+  1. **Bridge lemma (PROGRESS §6 goal 1)** — new `SpirvFA/CoopMatBridge.lean`:
+     `foldPair_add` + `mulAddKHR_eq` show the exact-`Rat` tile mma *is* the
+     SpecFA dot/accumulate sum; `mulAdd_score_dot` / `mulAdd_rowsum` /
+     `mulAdd_num` instantiate it at the three emitted shapes (score dot
+     `Σ q·k`, the One-mma rowsum `Σ p`, the V-mma numerator `Σ p·v` —
+     literally `refL`/`refO`'s sum shapes), composed with the emitted site
+     list (`mulAddSites`, 3 sites, opcode 4459, shape-generic in `k` so it
+     applies at each of the 41-site module's MulAdds). The cm2 fragment
+     (`fragStep`, recomposed from `CoopMatModel`'s `reduceNV`/`perElementOpNV`/
+     `mulAddKHR`) is proved equal to its closed form (`fragStep_explicit`) and
+     the **offset-cancellation theorem** (`fragStep_scaled` →
+     `fragRun_scaled` → `fragRun_normalized`) shows the
+     `FATTN_KQ_MAX_OFFSET` fragment equals the offset-free online fold up to
+     the common factor `E (-OFF)` in both `L` and `O` — so `O/L` cannot depend
+     on the constant (cross-multiplied, division-free). Exponential is a
+     **hypothesis** (`ExpLR`: additivity + `E 0 = 1`) because cm2's `exp` runs
+     on real arguments where the concrete `expF : Int → Rat` cannot apply —
+     *remaining gap: a concrete `Rat` model of the device's `exp`, then the
+     lift to `RunModel`/`SpecFA` (recorded, not glossed over).*
+  2. **Cross-lane / workgroup memory (PROGRESS §6 goal 2)** — `Lanes.lean`
+     extended: reduction-loop **termination** (`dsplit_shift_decreases`
+     `0 < s → s/2 < s`, `shiftIters` by well-founded recursion,
+     `dsplit8_iterations` for the frozen D_split=8), the **8-lane butterfly**
+     (`butterfly8_sums_all`: masks 4,2,1 → every lane holds the total, plus
+     `dsplit8_reduction_execLanes` through the *real instruction stream* —
+     the D_split=8 twin of the 4-lane theorems), and a **workgroup
+     shared-memory + barrier layer** (`WGMem`; stores are *queued*, barrier
+     drains all lanes' queues: `wgStore_not_yet_visible`,
+     `wgBarrier_makes_visible`, `wgBarrier_clears_pending`, and the
+     staged-load functional-equivalence theorem `stageFill_barrier_reads` —
+     the `fa_kv_rows_load` fill+barrier+read-back pattern reads exactly what
+     the owning lane stored). Together with the existing shuffleXor theorems
+     this covers both cross-lane mechanisms of the scalar path; wiring `WGMem`
+     into `stepLanes` (shared-class OpVariable handling) remains open.
+  3. **Instance-level refinement (PROGRESS §6 goal 3, incremental)** — new
+     `SpirvFA/Cm2Instance.lean`: `nvidia_cm2_geometry`, `cm2_pad_is_noop`,
+     Q/K byte index safety (`cm2QByte_in_bounds`, `cm2KByte_in_bounds`),
+     the O cell law + store-guard bounds (`cm2OCell`, `cm2OCell_in_bounds`,
+     generic `cm2OCell_in_bounds_gen`) with the **cross-path identity**
+     `cm2OCell_eq_scalar_store` (cm2 tensor store ≡ scalar
+     `perElemOpNonGqaSplitKStore` index), dispatch coverage at Br=64
+     (`cm2_wgX_covers`), and the **machine-checked past-KV precondition**
+     `cm2_columns_exceed_kv` (`KV % 64 ≠ 0 → ceil(KV/64)*64 > KV`) + exact
+     converse. *Remaining gap for `Run = RunModel` at the instance: an
+     interpreter for the cm2 module (Semantics/Lanes cover the scalar
+     `.spv`) + the `ExpLR` instantiation above — precisely scoped in the
+     module header.*
+  Persisted build: `spir-v/artifacts/spirvfa-build-20261224T224554Z.log`
+  (official `run_spirvfa_lean_build_in_podman.sh`, **`SPIRVFA_BUILD_OK`,
+  22 jobs** with the new modules; pre-change baseline
+  `spirvfa-build-20261224T213345Z.log` also `SPIRVFA_BUILD_OK`).
+- [x] **Phase 3 bug-hunt additions on cm2 (2026-12-24, FINDINGS §8.9/§8.11):**
+  Q8_0 K-only and K+V fixtures through the emitted **decode-func**
+  `LoadTensorNV` sites (`q8k`, `q8kv`): both **bit-identical to the F16
+  baseline over the whole 64 KiB O buffer** despite different input encoding —
+  Q8_0 block decode (`d*qs`, 34-byte blocks, push strides in block units) is
+  exact on cm2; `kvsplit0` reproduces the **silent all-zero degenerate**
+  (`split_kv = 0 → end_j = 0`) on the cm2 path too; a **batch fixture**
+  (`batch2`, dispatch z=2) verifies all three batch terms (`nb03/nb13/nb23`
+  + `o_offset = iq3*ne2*ne1*HSV`) — batch1 row0 1.9290788173675537 = model
+  bit-exact (8192 cells / 1 known residual); and a **robustness finding**: a
+  push with `nek2 > neq2` drives `rk2 = neq2/nek2` to 0 and `iq2/rk2` into
+  0/0 integer-division UB → reproducible `VK_ERROR_DEVICE_LOST` on this
+  driver (evidence `live/out/div0_ub.log`; production safe — ggml guarantees
+  K heads ≤ Q heads — but the shader has no guard; FINDINGS §8.11).
+  Combined with §8.6 (FLAKY=0 / canary / N-tail) the cm2 campaign is clean
+  except the §8.3 past-KV read bug.  *Not attempted (not cheap): the
+  `GQA_TOK > 1` folded-row path (spec id 17 > 1) — it changes both the Q load
+  (`perElemOpFoldedLoadQ`) and the O cell law (`perElemOpGqaStore`), so it
+  needs its own addressing derivation + fixture campaign rather than a quick
+  run; recorded here so the coverage gap is explicit.*
 - [x] Make assumptions explicit (2026-12-22): `spir-v/ASSUMPTIONS.md` records every load-bearing assumption with its evidence - hardware/driver facts, derived binary facts, memory model (word-indexed push chains, struct stride 0, spaced buffer bases, per-lane workgroup memory), execution (uniform control flow, fuel, barrier no-op, power-of-two lane count), numerics (exact Rat, checked bitcast encode, opaque transcendentals, native_decide trust), and an explicit *not claimed* section (completion != functional; Run/RunFP/tolerance opaque; coopmat semantics open).
 - [x] Concrete `extExp2` + emitted exp-path reverse engineering (2026-12-23, `SPIRVFA_BUILD_OK`): `extExp2 = expF ∘ Rat.floor` replaces the opaque placeholder in `Semantics.lean`, with the exactness argument at every reachable site documented in-source (`USE_EXP2 = !LOGIT_SOFTCAP`, `Flags = 0` ⇒ Exp2 path; rescale args are exact integers because the `c = 2.99979591` offset cancels; the new-score term's `k - c` argument is what the device's f16 rounds to `2^(k-3)` = `2^floor`; `sink` block gated off by `push[26] & 16777216 = 0`; `Exp`/`Tanh` dead branches and `extPow` value-irrelevant, left opaque with in-source justification).  All pre-existing theorems (incl. `whole_module_degenerate_done`, `main_exec_prefix`) still pass.  Measurements recorded in FINDINGS: mirror completes the fixture row at 8411 steps; Lean `run` false at fuel 12000/20000/30000 (known stride fallout); `Run` fuel-50000 eval >560 s (superlinear); binding-5 store log contradicts `runOutput`'s offset-0 derivation (LSE written via `lm_offset`, base+0 = 0).
 - [x] **NVIDIA RTX 3060 scalar instance: ggml tuner formalized + `Run = RunModel` (2026-12-23):** new module `SpirvFA/ScalarTuning.lean` transcribes ggml's `get_fa_tuning_params_scalar` (ggml-vulkan.cpp @ `0dc18390` lines 1318-1446), `ggml_vk_flash_attn_scalar_shmem_support` (11021-11072), `ggml_vk_fa_scalar_uses_mmq` (11012-11019), `fa_block_bytes` (1630-1636), `get_fa_spec_constants` (1652-1690) and `fa_aligned` (11588-11596) branch-for-branch (AMD/Intel/Qualcomm/Honeykrisp/Imagination branches present, dead for this device), with the device facts taken from the captured `vulkaninfo` (`gpu-vulkan/vulkan-caps.md` GPU1: subgroup 32 fixed, `maxComputeSharedMemorySize = 49152`, `shaderFloat16`, driver NVIDIA_PROPRIETARY 620.73.04).  Machine-checked: `rtx3060_fa_scalar_tuning` (Br=8, Bc=32, row_split=1, d_split=8, workgroup=128, SubGroupSize=32, SHMEM_STAGING=1), `rtx3060_scalar_shmem_support` (7616 B <= 49152 B keeps block_rows=8 and K/V staging on), `rtx3060_fa_aligned` (=> Clamp=0), `rtx3060_fa_scalar_spec` (all 19 spec constants), `nvidiaScalar_spec_overrides_match_ggml` (the model's 18-entry register-keyed override list = the ggml table joined with the SpecId->register map extracted from `flash_attn.spv`), `nvidiaScalar_instance_matches_ggml`, and seeding lemmas (`rows_per_thread = 8`, `SubGroupSize = 32`, `SHMEM_STAGING = 1`).  `Instances.nvidiaScalarInstance` + the `instanceOverrides` dispatch were added, and `Tolerance.lean` gained `emittedImplementsModel_nvidiaScalar_canonical` (Run = RunModel = 13/5) and `emittedImplementsModel_nvidiaScalar_row2` by `native_decide` (175 s/177 s) - **four concrete importer instances now**.  Measured: the shader's group instructions (5 `OpGroupNonUniformShuffleXor` sites + `OpGroupNonUniformAll`) execute 112x in the NVIDIA run (24x in the Intel run); the remaining cm2 surface is 41 cooperative-matrix instructions over 6 opcodes (see FINDINGS).  Persisted build: `artifacts/spirvfa-build-20261223T115300Z.log` (`SPIRVFA_BUILD_OK`, 20 jobs).
@@ -609,7 +713,22 @@ each `instance.json`.
 ### 6) Prove in order (smallest -> hardest)
 - [x] **Concrete transcendental model (2026-12-23, `SPIRVFA_BUILD_OK`, 179 theorems, 0 `sorry`):** `opaque expF` replaced by the concrete `2^·` model in `Spec.lean`; the previously "missing" `Rat` lemma class was hand-developed in core Lean (`rat_mul_left_cancel`, `rat_inv_mul`, `rat_pow_add`, `rat_pow_ne`, `pow2_inv_add`/`pow2_inv_add2`) - no Mathlib needed. New: `expLaws : ExpLaws`, **`RunModel_eq_SpecFA_concrete`** (closed functional equivalence, no hypothesis), and two kernel-evaluated `native_decide` instances on a 3-element row incl. `RunModel ([0,5,-3],[1,2,3]) ≠ 0` (non-vacuity: with `opaque` both sides computed to `0 = 0`). `Online.step` gained a *semantics-preserving* computability guard (the `expF (negInf - m') = 2^(≈2^62)` rescale panics `Nat.pow`; skipped only where `st.l = 0`/`st.o = 0` makes it provably `0`, re-derived by `step_l`/`step_o`) - `RunModel` is now genuinely computable while proving the same statements as before.
 - [ ] **Scalar `flash_attn.comp`** (Intel first, then RTX scalar variant): bounds/index safety, shared-memory DRF/barrier ordering, termination, functional equivalence to `SpecFA` (online-softmax invariant), numeric tolerance.
-- [ ] **RTX coopmat/tensor-core variant (`cm1`/`cm2`)** (if selected): prove coopmat tile mul-add fragment refines spec dot/accum fragment; reuse safety/DRF/termination structure.  (Spec-level operation semantics now exist: `SpirvFA/CoopMatModel.lean` covers every emitted coopmat operation site - what is missing is the instance-level refinement of the whole cm2 shader, plus cross-lane workgroup memory in `Lanes.lean`.)
+- [~] **RTX coopmat/tensor-core variant (`cm1`/`cm2`)** — **partially discharged
+  (2026-12-24):** (a) the *bridge lemma* is proved — `CoopMatBridge.lean`
+  shows `mulAddKHR` = the SpecFA dot/accum sums at all three emitted MulAdd
+  shapes and that the recomposed cm2 fragment is the offset-free online fold
+  up to the common factor `E (-OFF)` (`fragRun_normalized`); (b) cross-lane
+  semantics for the scalar path's reductions/barriers are in `Lanes.lean`
+  (8-lane butterfly + instruction-stream instance, loop termination,
+  `WGMem` barrier-ordering + staged-load equivalence); (c) instance-level
+  index safety + the past-KV precondition are in `Cm2Instance.lean`.
+  *Remaining for full `Run = RunModel` on the cm2 instance:* a concrete
+  `Rat` model of the device's `exp` (to instantiate `ExpLR`), an interpreter
+  for the emitted cm2 module (Semantics/Lanes model the scalar `.spv`), and
+  the bit-exact f16/device-precision layer (the live campaign measured this:
+  no uniform IEEE f16 reduction reproduces all 41280 cells — FINDINGS §8.4,
+  sanctioned by the spec's "implementation-dependent order and internal
+  precision" for `OpCooperativeMatrixMulAddKHR`).
 - [ ] **Split-K** (only if selected/required): prove pass-1 partials + pass-2 LSE merge = `SpecFA`.
 
 ### 7) Reproducible checks/artifacts for Task B
@@ -620,7 +739,7 @@ each `instance.json`.
 ## Definition of done (Task B, this hardware)
 - [x] Per-GPU frozen instance metadata + `vulkaninfo` evidence + emitted SPIR-V/disasm hashes (2026-12-22): `instances/{intel-uhd630...,nvidia-rtx3060...}/instance.json` + `CONTRACT.json`; `gpu-vulkan/` holds per-GPU `vulkaninfo` (`*-json.txt`, `*-summary.txt`, `all-summary.txt`, `host-gpu-probe.txt`); `references/manifest.md` now records sha256 for all four emitted artifacts, with a cross-check that the scalar `.spvasm` hash equals the one embedded independently in `EmittedWords.lean` (`06bf0740...`).
 - [x] Machine-checked Lean proof artifacts for at least one real scalar `flash_attn` instance per GPU (2026-12-23): **Intel UHD 630** (`FA_SCALAR`) - `emittedImplementsModel_canonical` / `emittedImplementsModel_row2` (`Run = RunModel` by `native_decide`); **NVIDIA RTX 3060** (`FA_SCALAR` - the path ggml's `get_fa_tuning_params` computes for this device when the cooperative-matrix path is unavailable, machine-checked in `SpirvFA.ScalarTuning`) - `emittedImplementsModel_nvidiaScalar_canonical` / `emittedImplementsModel_nvidiaScalar_row2` (`Run = RunModel` under the formalized spec constants).
-- [ ] Machine-checked Lean proof/model for RTX coopmat instance if that path is selected on RTX 3060.
+- [~] Machine-checked Lean proof/model for RTX coopmat instance if that path is selected on RTX 3060 — **partially** (2026-12-24): the emitted 41-site semantics (`CoopMatSites`/`CoopMatModel`), the SpecFA-fragment bridge + offset cancellation (`CoopMatBridge`), SIMT/barrier semantics (`Lanes`) and instance index-safety (`Cm2Instance`) are machine-checked, and the path is runtime-confirmed live (FINDINGS §8.1); full `Run = RunModel` for the cm2 instance remains open with the three precise gaps listed in §6 (concrete Rat `exp`, cm2 interpreter, device-precision layer).
 - [x] Explicit assumption list tied to captured hardware evidence (2026-12-22): `spir-v/ASSUMPTIONS.md` - hardware/driver table with `vulkaninfo` evidence links, derived binary facts, memory-model and execution assumptions, numerics/FP model, and an explicit *not claimed* section. Also cross-referenced from `COMPLETE-MODEL.md` section 4.1.
 
 ## Evidence commands (quick)

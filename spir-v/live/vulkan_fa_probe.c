@@ -43,6 +43,7 @@ int main(int argc, char **argv) {
     const char *qPath = NULL, *kPath = NULL, *vPath = NULL, *outPath = NULL;
     uint32_t dx = 1, dy = 1, dz = 1;
     int listOnly = 0, nRepeat = 1, canary = 0;
+    size_t dumpBytes = 8192, canaryFrom = 8192;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--list")) listOnly = 1;
         else if (!strcmp(argv[i], "--device")) devSub = argv[++i];
@@ -57,8 +58,12 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--out")) outPath = argv[++i];
         else if (!strcmp(argv[i], "--repeat")) nRepeat = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--canary")) canary = 1;
+        else if (!strcmp(argv[i], "--dump")) dumpBytes = (size_t)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--canary-from")) canaryFrom = (size_t)atoi(argv[++i]);
         else { fprintf(stderr, "unknown arg %s\n", argv[i]); return 2; }
     }
+    if (dumpBytes > BUF_SIZE) dumpBytes = BUF_SIZE;
+    if (canaryFrom > BUF_SIZE) canaryFrom = BUF_SIZE;
 
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL,
         "spirv-live-probe", 1, "spirv-live-probe", 1, VK_API_VERSION_1_1};
@@ -105,10 +110,55 @@ int main(int argc, char **argv) {
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfo dqci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, qfi, 1, &prio};
+
+    // Enable cooperative-matrix device extensions when present (required for the
+    // cm2 shader's OpCooperativeMatrix*NV/KHR instructions) plus the storage/FP
+    // features the module's capabilities need.  Query-then-enable: anything the
+    // device does not advertise stays false.
+    uint32_t nde = 0;
+    vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, NULL);
+    VkExtensionProperties *deps = calloc(nde ? nde : 1, sizeof(*deps));
+    vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, deps);
+    static const char *wantExts[] = {
+        "VK_KHR_cooperative_matrix",
+        "VK_NV_cooperative_matrix2",
+        "VK_EXT_cooperative_matrix_maintenance1",
+    };
+    const char *enabledExts[8]; uint32_t nEnabled = 0;
+    printf("DEVICE_EXTENSIONS_ENABLED=");
+    for (size_t w = 0; w < sizeof(wantExts) / sizeof(wantExts[0]); w++)
+        for (uint32_t e = 0; e < nde; e++)
+            if (!strcmp(wantExts[w], deps[e].extensionName) && nEnabled < 8) {
+                enabledExts[nEnabled++] = wantExts[w];
+                printf("%s ", wantExts[w]);
+            }
+    printf("\n");
+
+    VkPhysicalDeviceVulkanMemoryModelFeatures mmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES};
+    VkPhysicalDevice16BitStorageFeatures f16s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+    VkPhysicalDevice8BitStorageFeatures f8s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
+    VkPhysicalDeviceFloat16Int8FeaturesKHR f16i8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT16_INT8_FEATURES_KHR};
+    VkPhysicalDeviceFeatures2 sup2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    sup2.pNext = &mmf; mmf.pNext = &f16s; f16s.pNext = &f8s; f8s.pNext = &f16i8;
+    vkGetPhysicalDeviceFeatures2(pd, &sup2);
+
+    VkPhysicalDeviceVulkanMemoryModelFeatures emmf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES};
+    VkPhysicalDevice16BitStorageFeatures ef16s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+    VkPhysicalDevice8BitStorageFeatures ef8s = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
+    VkPhysicalDeviceFloat16Int8FeaturesKHR ef16i8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT16_INT8_FEATURES_KHR};
+    emmf.pNext = &ef16s; ef16s.pNext = &ef8s; ef8s.pNext = &ef16i8;
+    emmf.vulkanMemoryModel = mmf.vulkanMemoryModel;
+    ef16s.storageBuffer16BitAccess = f16s.storageBuffer16BitAccess;
+    ef8s.storageBuffer8BitAccess = f8s.storageBuffer8BitAccess;
+    ef16i8.shaderFloat16 = f16i8.shaderFloat16;
+    printf("FEATURES_ENABLED=vulkanMemoryModel=%u storageBuffer16BitAccess=%u storageBuffer8BitAccess=%u shaderFloat16=%u\n",
+           emmf.vulkanMemoryModel, ef16s.storageBuffer16BitAccess, ef8s.storageBuffer8BitAccess, ef16i8.shaderFloat16);
+
     VkPhysicalDeviceFeatures feats = {0};
     feats.robustBufferAccess = VK_TRUE;   // tiny fixture may read outside logical extents
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, NULL, 0, 1, &dqci,
-        0, NULL, 0, NULL, &feats};
+        nEnabled, enabledExts, 0, NULL, &feats};
+    dci.pNext = &emmf;
     VkDevice dev;
     if (vkCreateDevice(pd, &dci, NULL, &dev) != VK_SUCCESS) die("vkCreateDevice", -1);
     VkQueue queue;
@@ -239,25 +289,25 @@ int main(int argc, char **argv) {
     /* read back after each of nRepeat dispatches; report whether any iteration
        differed from the first (flaky = async/ordering race) and, with --canary,
        which O-buffer words outside the first 1024 bytes got written (OOB). */
-    unsigned char first[8192]; int flaky = 0; int nDirty = 0;
+    unsigned char *first = malloc(dumpBytes); int flaky = 0; int nDirty = 0;
     for (int it = 0; it < nRepeat; ++it) {
         if (vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) die("submit", -1);
         if (vkQueueWaitIdle(queue) != VK_SUCCESS) die("waitIdle", -1);
         void *op; vkMapMemory(dev, mems[5], 0, BUF_SIZE, 0, &op);   /* binding 5 = O */
         unsigned char *ob = (unsigned char *)op;
-        if (it == 0) { memcpy(first, ob, 8192); }
-        else if (memcmp(first, ob, 8192) != 0) flaky = 1;
+        if (it == 0) { memcpy(first, ob, dumpBytes); }
+        else if (memcmp(first, ob, dumpBytes) != 0) flaky = 1;
         if (canary && it == 0) {
             nDirty = 0;
-            for (size_t o = 8192; o + 4 <= BUF_SIZE; o += 4)
+            for (size_t o = canaryFrom; o + 4 <= BUF_SIZE; o += 4)
                 if (*(uint32_t *)(ob + o) != 0xDEADBEEFu) nDirty++;
         }
         if (it == 0) {
             FILE *of = fopen(outPath, "wb");
             if (!of) { fprintf(stderr, "cannot write %s\n", outPath); return 1; }
-            fwrite(ob, 1, 8192, of);
+            fwrite(ob, 1, dumpBytes, of);
             fclose(of);
-            printf("CANARY_DIRTY_BEYOND_1K=%d\n", nDirty);
+            printf("DUMP_BYTES=%zu CANARY_FROM=%zu CANARY_DIRTY_BEYOND=%d\n", dumpBytes, canaryFrom, nDirty);
         }
         vkUnmapMemory(dev, mems[5]);
     }

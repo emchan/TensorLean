@@ -638,3 +638,219 @@ no root) with `VK_ICD_FILENAMES` selecting both ICDs.
 
 **Blocking item:** none requiring user input. Task A is purely waiting on the in-container
 build; the gated rerun is prepared in `verify/run_verify_in_podman.sh`.
+
+---
+
+## 8. LIVE cm2 (tensor-core) campaign — RTX 3060, FA_COOPMAT2 (2026-12-24)
+
+Tools: `spir-v/live/mkcm2.py` (10 fixtures), `spir-v/live/cm2_model.py` (bit-faithful
+model), `spir-v/run_cm2_in_podman.sh` (runner, mount pattern from `run_quant_in_podman.sh`),
+`spir-v/live/vulkan_fa_probe.c` extended (`--dump N`, `--canary-from N`, query-then-enable
+of `VK_KHR_cooperative_matrix`/`VK_NV_cooperative_matrix2`/`VK_EXT_cooperative_matrix_maintenance1`
++ `vulkanMemoryModel`/`storageBuffer16BitAccess`/`storageBuffer8BitAccess`/`shaderFloat16`).
+Evidence: `spir-v/live/out/cm2_run.log` + 13 full 64 KiB dumps `live/out/cm2__*.bin` +
+`live/out/xscalar__basic.bin`.
+
+### 8.1 Runtime confirmation: `device->coopmat2` is REAL (closes a PROGRESS open item)
+The emitted `flash_attn_cm2.spv` (41 cooperative-matrix ops, 6 opcodes) **creates a
+pipeline and executes on the RTX 3060** inside the podman container. Probe log line:
+`DEVICE_EXTENSIONS_ENABLED=VK_KHR_cooperative_matrix VK_NV_cooperative_matrix2
+VK_EXT_cooperative_matrix_maintenance1 FEATURES_ENABLED=vulkanMemoryModel=1
+storageBuffer16BitAccess=1 storageBuffer8BitAccess=1 shaderFloat16=1`
+(log: `live/out/cm2_run.log`). This confirms the instance's derived path claim
+(`status: derived_from_source_pending_runtime_confirmation` in `instance.json`) at the
+"pipeline accepts the SPIR-V" level.
+
+### 8.2 Addressing laws (derived from GLSL_NV_cooperative_matrix2.txt + spvasm + source, device-verified)
+- **Q load** (`flash_attn_cm2.comp:377`, no-view layout): byte =
+  `q_offset + 4*((i*Br+r)*nb01 + d)`, `q_offset = iq2*nb02 + iq3*nb03` (buffer T = uchar);
+  rows `i*Br+r >= N` clamp to `clampValue=0` (Q layout mode = ConstantNV, type
+  `%1696 = OpTypeTensorLayoutNV %uint_2 %uint_1`).
+- **K load** (line 510, plain + `tensorViewTranspose`): byte =
+  `k_offset + 2*((j*Bc+c)*nb11 + d)`; **V load** (line 591): `v_offset + 2*((j*Bc+c)*nb21 + d)`.
+  K/V layout clamp mode = spec `Clamp` = **0 = UndefinedNV** (OOB = undefined behavior!).
+  Strides are in units of the *matrix component type*; `elementOffset` in units of the
+  buffer's element type (spec text: "index ... multiplied by the size of the component
+  type of m and treated as a byte offset from &buf[elementOffset]").
+- **O store** (k_num=1, gqa_ratio=1, line 686 tensor store with permute view `(1,0,2)` over
+  dims `(ne2, ne1, HSV)`, implicit strides `(HSV*ne1, HSV, 1)`): f32 index =
+  `o_offset + (i*Br+r)*HSV*ne1 + iq2*HSV + d`; **dropped** (clamp Constant) if
+  `i*Br+r >= ne2`, `iq2 >= ne1`, or `d >= HSV`. Push provenance settled from ggml-vulkan.cpp
+  @0dc18390: `p.ne1/ne2/ne3 = dst->ne[1..3]` and `GGML_ASSERT(ne2 == N)` ⇒ **ne1 = n_heads,
+  ne2 = N_tokens** (O tensor = `[HSV, n_heads, N, batch]`). Verified on device:
+  head2 fixture writes head-1 values at cell `64r+64` (cell64 = 0x3ff6ec0e, distinct from
+  head-0 cell0 = 0x3f9b0170), n65 tail row64 written / rows ≥65 keep canary, n4 rows 0..3 only.
+- **Loop bounds** (`flash_attn_base.glsl init_indices`): `k_num=1`, `KV_INTERLEAVE` off ⇒
+  `start_j = 0`, `end_j = CEIL_DIV(min(KV, split_kv), Bc)`; production pushes
+  **`split_kv = KV` when split_k=1** (ggml-vulkan.cpp:11758 `uint32_t split_kv = KV;`),
+  so all `ceil(KV/Bc)` tiles run (the earlier note "production uses split_kv=1" applies
+  only to the split_k>1 branch, line 11802).
+- `FATTN_KQ_MAX_OFFSET = 3.0f*0.6931f` (=f32 2.0792999267578125), `Exp` = **natural**
+  `exp()` (cm2 has no USE_EXP2 path — differs from scalar which uses exp2 with
+  c = OFF*log2e = 2.99979591; the two offsets are the same constant in different bases).
+  M init = `NEG_FLT_MAX_OVER_2` (bits 0xFEFFFFFF); sink block off
+  (`mask_n_head_log2 & (1<<24) = 0`); no clamp on O_D (`ACC_TYPE_MAX` undefined).
+
+### 8.3 BUG — shader reads K/V rows beyond the logical KV tensor when `KV % Bc != 0`
+`Clamp=0` ⇒ `KV_bounds_check` off (scalar: `fa_kv_index` returns true for all `lin`;
+cm2: tensor load clamp mode Undefined) ⇒ columns `KV..end_j*Bc-1` are read from K/V rows
+`>= KV`, which are **outside the ggml tensor but inside the buffer** (robustness does not
+zero them: they are in-bounds of the VkBuffer). Evidence — twin fixtures differing only in
+K rows 100..127 (`kv100` marker score 30 vs `kv100z` zeroed), KV=100, split_kv=100,
+end_j=2 → columns 0..127:
+- `cm2__kv100.bin` row0d0 = **1.0** (weights collapse onto the 28 marker columns,
+  L = 28×0.125, O = same × V=1)
+- `cm2__kv100z.bin` row0d0 = **1.1105042695999146** (model-predicted: 128 columns with
+  rows 100..127 = 0)
+- model reproduces **both** bit-exactly (`cm2_model.py --compare`: kv100 0 mismatches,
+  kv100z 1 = the known peak-row residual), i.e. the device really *reads* those rows.
+Production impact: KV = `nek1` = n_tokens is arbitrary in llama.cpp (context lengths are
+not multiples of 64), so real runs attend over garbage K/V rows beyond the cache tensor
+**whenever `KV % Bc != 0` and Clamp=0** (both FA_SCALAR and FA_COOPMAT2; the scalar twin
+is `fa_kv_index` with `KV_bounds_check = Clamp != 0`). Not a driver bug — a shader/host
+contract gap (either Clamp should be 1 when `KV % Bc != 0`, or KV must be padded).
+Reproduce: `python3 spir-v/live/mkcm2.py kv100 kv100z && ./spir-v/run_cm2_in_podman.sh`.
+
+### 8.4 Device numerics model — 41271/41280 cells bit-exact; residual = spec-sanctioned impl-dependence
+`cm2_model.py` implements the shader end-to-end from raw fixture bytes (f32 exp, f16
+conversions, f32 S/rowsum/L, f16 O accumulator with configurable reduction). Exhaustive
+hypothesis search (product rounding × reduction order × rounding mode × S/rowsum
+precision) over all 10 fixtures (41 280 written cells):
+- **Pinned exactly**: `Pp = f16(exp(-2.0793)) = 0.125`, `Pz = f16(exp(-4.0793)) =
+  0.0169219970703125`, `L = 1.1910858154296875`, `Ldiag = f32(1/L)` — proven by a unique
+  solution enumeration for basic row0: the only `(Pp, Pz, O_f16)` triple reproducing the
+  device bits 0x3f9b0170 is `(0.125, 0.0169219970703125, 1.4423828125)`. exp accuracy is
+  irrelevant (all f16 exp args are ≥2e-4 relative from an f16 midpoint; f32 exp error ~1e-7).
+- **Best fits**: tree reduction + round-to-nearest → **10/41280 mismatches (99.976%)**;
+  tree + round-toward-+inf → **9/41280 (99.978%)**. Residuals are ≤2 f16-ulp of O and
+  confined to softmax-peak rows; **no uniform IEEE f16 reduction (order × rounding,
+  incl. seq/rev/strided/chunk2..32, product-rounding, sacc f16/f32) reproduces all cells**
+  — e.g. basic row0 d0 needs an *inflated* sum (device O = 1.4423828125 = 1 f16-ulp above
+  the correctly rounded exact sum 1.44140625) while qmark row0 d1 needs the exact
+  nearest (34.125), and no single scheme gives both. This is precisely what the Vulkan
+  spec allows: **"OpCooperativeMatrixMulAddKHR performs its operations in an
+  implementation-dependent order and internal precision"** (vkspec.html, VK_KHR_cooperative_matrix).
+  ⇒ For Lean: the bridge lemma must treat the 3 MulAdd sites as order/precision
+  nondeterminism bounded by the f16 accumulator's ulp, not as a fixed reduction.
+- Fixture-level results (defaults `oorder=tree oround=ne`): vall 0/4096 (all rows incl.
+  row0 — also proves O is f16-accumulated while L is f32: device row0 = 1.0002690553665161
+  = f16(L)/L, not 1.0), kv100 0, sdot 0 (MulAdd precision probe), basic/n4/n65/kv100z
+  1-2 (the shared peak-row cell), qmark 3, kv128 1, head2 1.
+
+### 8.5 Output grid: cm2 stores FULL f32 (differs from scalar Finding 1)
+`cm2__basic.bin` cell0 = 0x3f9b0170 (1.2109813690185547) has nonzero low-13 mantissa bits
+⇒ **off the f16 grid**. Source reason: `O_D = f32(Ldiag) * f32(O)` stored as `D_TYPE=float`
+(flash_attn_cm2.comp:667-686) — cm2's "f32acc" output really is f32, unlike the scalar
+path where `Of` is f16 and every stored value sits on the f16 grid (Finding 1). The scalar
+cross-check dump confirms the contrast: `xscalar__basic.bin` cell0 = 0x3f9ac000 (on-grid).
+
+### 8.6 Robustness: no races, no OOB writes, N-tail guard correct
+- `cm2__basic_rep`: **REPEAT=300 FLAKY=0** (byte-compare of the full 64 KiB O buffer across
+  300 re-dispatches) — the coopmat path's shared-memory/workgroup reductions are deterministic.
+- **CANARY_DIRTY=0**: basic (canary from byte 16384 = the exact written extent 64×64×4) and
+  n65 (from 16640 = 65×64×4): zero canary words touched ⇒ no OOB stores.
+- N-tail: n65 (N=65, dispatch 2×1×1) — row64 written with the predicted pattern, all cells
+  ≥ cell4160 keep 0xDEADBEEF; n4 — only cells {0,64,128,192} nonzero, rows ≥4 zero.
+- `kv128` exercises the 2-tile online rescale (eM = exp(-2) → f16 0.13531494140625);
+  model matches all but the known peak-row residual.
+
+### 8.7 Cross-check through the scalar path (same bytes, same push, scalar spec)
+Fixture `live/fixtures/cm2/xscalar/` = cm2-basic's **identical push/q/k/v bytes** with the
+RTX FA_SCALAR spec (Br=8, Bc=32, D_split=8, row_split=1, SHMEM_STAGING=1, SubGroup=32),
+dispatch 8×1×1, run against `flash_attn.spv`. Because the scalar K/V dim-0 read law is
+`8*(kcol*nb11/4)` bytes = **the same 128·kcol byte grid as cm2** with nb11=64, and only
+dim 0 carries data, both paths see the *same logical problem*: scores [2, 0×63], values
+[3, 1×63] over 64 columns (scalar: end_j = ceil(64/32) = 2 tiles).
+- **rows 1..63 = 1.03125 bit-exact on BOTH paths** (uniform softmax: L = 64×0.125,
+  O = 8.25, output = 1.03125) ⇒ layout law `cell(r,0) = 64r` and dim-0 input mapping
+  cross-validated path-to-path on device.
+- row0: scalar device **1.208984375 (0x3f9ac000, f16-grid)** vs cm2 device
+  **1.2109813690185547 (0x3f9b0170, full f32)** — both reconstruct from the SAME
+  P values (0.125, 0.0169219970703125) and L = 1.1910858154296875; the divergence is
+  entirely the documented path differences: scalar normalizes with an f16 reciprocal and
+  f16 `Of` accumulator (o = f16(num × f16(1/L))), cm2 with f32 Ldiag × f32(O).
+  Both sit within 0.2% of each other and of the exact softmax answer.
+
+### 8.8 Corrections to earlier assumptions (recorded so they don't propagate)
+- **The cm2 O accumulator is f16, not f32**: emitted type `%1842 = OpTypeCooperativeMatrixKHR
+  %half %uint_2 %Br %HSV_pad %uint_2` (Accumulator). Only `S`/`L`/`M`/`rowsum`/`O_D`
+  are `%float`. (The mission brief said "O accumulates as D_TYPE=float" — the *normalization
+  product* is f32, the *accumulation* is f16.)
+- `split_kv`: production = **KV** for split_k=1 (not 1); end_j covers all tiles.
+- cm2 uses **natural exp**, scalar uses **exp2**; offsets 2.0793 vs 2.99979591 are the
+  same constant in different bases.
+
+### 8.9 Quantized (Q8_0) K/V on the cm2 decode path + degenerate split_kv=0 (2026-12-24)
+Fixtures `live/fixtures/cm2/{q8k,q8kv,kvsplit0}` (added to `mkcm2.py` with a
+`pack_q8_0` block packer: ggml `block_q8_0` = f16 `d` + int8 `qs[32]`, encoded as
+`d = value, qs[i] = 1` so the decode reproduces the f16 value bit-exactly);
+spec overrides `FaTypeK/FaTypeV = 8`, `FaBlockBytesK/V = 34`, push strides
+`nb11/nb21 = 2` (block units — `k_stride = nbk1/type_size(Q8_0) = 68/34 = 2`,
+matching the NV layout's "strides are in blocks when blockSize != 1" rule; note the
+`k_stride &= ~7` alignment mask of `Clamp = 0` is guarded by `bs_k == 1` and does
+**not** fire for Q8_0). Evidence: `live/out/cm2_run.log`, dumps `cm2__q8k*.bin`.
+- **Q8_0 is bit-exact vs F16 on cm2**: `cm2__q8k.bin` == `cm2__basic.bin` and
+  `cm2__q8kv.bin` == `cm2__basic.bin` over the **entire 64 KiB O buffer**
+  (`cmp` identical) although the K/V *input* bytes differ (Q8_0 blocks vs raw f16) —
+  the emitted `OpCooperativeMatrixLoadTensorNV ... DecodeFunc` sites +
+  `faDecodeK/faDecodeV` + `buffer_reference` block arithmetic are all correct for
+  this encoding. This is the cm2 twin of the scalar Q8 campaign (FINDINGS §7).
+- **Degenerate config reproduced on cm2**: `split_kv = 0` → `end_j =
+  CEIL_DIV(min(KV, 0), Bc) = 0` → KV loop never executes → **all-zero O**
+  (`cm2__kvsplit0.bin`: 0 nonzero cells). Same silent-zero trap as the scalar
+  path; production pushes `split_kv = KV`, so this is a latent footgun, not a
+  production bug.
+
+### 8.10 Lean side of the cm2 campaign (2026-12-24) — see PROGRESS §6 for the entry
+- `SpirvFA/CoopMatBridge.lean`: `mulAddKHR` unfolds to the exact SpecFA dot/accum
+  sums (`mulAddKHR_eq`, `mulAdd_score_dot`, `mulAdd_rowsum`, `mulAdd_num`), the
+  emitted fragment recomposed from `CoopMatModel` combinators
+  (`fragStep`/`fragStep_explicit`), and the **offset-cancellation theorem**
+  (`fragStep_scaled`/`fragRun_scaled`/`fragRun_normalized`): for any exponential
+  satisfying `ExpLR`, the `FATTN_KQ_MAX_OFFSET` fragment differs from the
+  offset-free online fold by the common factor `E (-OFF)` in both `L` and `O`,
+  so `O/L` cannot depend on the constant. Key lemma set for core-Rat max/sub/add
+  cancellation (`rat_max_add`, `rat_sub_add_right`, `rat_sub_add_add`,
+  `rat_mul_ac`...) — `Rat.mul_left_comm` does **not** exist in core (Spec.lean
+  already carried it; `Rat.add_le_add_right` is an **iff**; `max_eq_left/right`,
+  `le_of_not_ge`, `not_le` are absent — use `Rat.max_def` + `by_cases`).
+- `SpirvFA/Lanes.lean` extensions: loop termination (`dsplit_shift_decreases`,
+  `shiftIters`, `dsplit8_iterations` = the frozen D_split=8), the **8-lane
+  butterfly** (`butterfly8_sums_all` + the exact instruction-stream instance
+  `dsplit8_reduction_execLanes`: masks 4,2,1 over [1..128] → all 255), and the
+  **workgroup shared-memory + barrier layer** (`WGMem`, `wgStore` = queued,
+  `wgBarrier` = drain-all; `wgStore_not_yet_visible`,
+  `wgBarrier_makes_visible`, `wgBarrier_clears_pending`,
+  `stageFill_barrier_reads` = staged-load functional equivalence). Register
+  discipline gotcha: mask/tmp registers of the 3 reduction stages must be
+  pairwise disjoint (stage 1's tmp would otherwise clobber stage 3's mask).
+- `SpirvFA/Cm2Instance.lean`: index safety for the cm2 laws — `cm2QByte_in_bounds`,
+  `cm2KByte_in_bounds`, `cm2OCell` + `cm2OCell_in_bounds(_gen)` (store guard →
+  in-tensor), `cm2OCell_eq_scalar_store` (the cross-path cell-law identity),
+  `cm2_wgX_covers` (dispatch at Br=64), and the **machine-checked past-KV
+  precondition** `cm2_columns_exceed_kv` (`KV % 64 ≠ 0 → ceil(KV/64)*64 > KV`)
+  with its exact converse `cm2_columns_exact_kv`.
+
+### 8.11 Batch addressing verified + a division-by-zero device-loss finding (2026-12-24)
+**Batch (n_batch=2) fixture** `live/fixtures/cm2/batch2` (dispatch `1 1 2`,
+`ne3 = nek3 = nev3 = 2`, Q batch1 at `nb03`, K/V batch1 at `nb13/nb23`, O
+`o_offset = iq3*ne2*ne1*HSV`):
+- device **batch1 row0 = 1.9290788173675537 = model bit-exact** (batch0 row0
+  = the known §8.4 peak-row residual; **8192 cells, 1 mismatch total**), rows
+  >0 = 1.03125 in both batches — the batch terms of q_offset/k_offset/v_offset
+  and the O batch offset are all confirmed on device (model
+  `cm2_model.py --compare out/cm2__batch2.bin`).
+- **FINDING (robustness, latent): integer division by zero wedges the GPU.**
+  The shader computes `rk2 = p.neq2 / p.nek2` and `ik2 = iq2 / rk2`
+  (`flash_attn_base.glsl:217-224`). A push with `nek2 > neq2` (here nek2=2,
+  neq2=1) makes `rk2 = 0`, so `iq2 / rk2` is a **0/0 unsigned division —
+  undefined behavior in GLSL/SPIR-V** — and on this driver (NVIDIA 620.73.04)
+  the dispatch reproducibly ends in **`VK_ERROR_DEVICE_LOST (-1)`**, taking the
+  device down rather than failing gracefully. Bisected to the push bytes
+  (buffers/dispatch irrelevant): repro + control in
+  `spir-v/live/out/div0_ub.log`, fixture `live/fixtures/cm2/bad_nek2/`.
+  Production never triggers it — ggml guarantees K heads ≤ Q heads, so
+  `rk2 ≥ 1` — but the shader has no guard (`rk3`/`rv2`/`rv3` are the same
+  shape): a malformed or hostile push is a GPU-wedge, not a NaN. Suggested
+  hardening: `max(1u, neq2/nek2)` or a host-side assert.
+

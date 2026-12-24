@@ -207,4 +207,171 @@ def intelBufferFixtureMemKV64 (scores : List Int) (values : List Rat) : Rat → 
     else memOfTable intelPushTableKV64 a
 
 
+/-! ### Termination of the D_split reduction loop (flash_attn.comp:517-520) -/
+
+/-- Each `s >>= 1` step strictly decreases a positive counter, so the shader's
+reduction loop `for (s = D_split / 2; s > 0; s >>= 1)` always terminates. -/
+theorem dsplit_shift_decreases (s : Nat) (hs : 0 < s) : s / 2 < s := by omega
+
+/-- Iteration count of that loop, defined by well-founded recursion - the
+definition *is* the termination proof (each recursive call is `s/2 < s+1`). -/
+def shiftIters : Nat → Nat
+  | 0 => 0
+  | s + 1 => 1 + shiftIters ((s + 1) / 2)
+termination_by s => s
+decreasing_by omega
+
+/-- For the frozen FA_SCALAR instances (`D_split = 8`, both GPUs) the loop
+runs s = 4, 2, 1 and stops: exactly 3 iterations. -/
+theorem dsplit8_iterations : shiftIters 4 = 3 := by native_decide
+
+/-! ### The reduction as a butterfly over lanes -/
+
+/-- One reduction stage at the semantic level: lane `l` receives
+`v l + v (l xor mask)` - exactly what the `reduceStage` shuffle+fadd pair
+computes (`stepLanes` opcode 346 then 129; cf. `shuffle_xor_exchanges`). -/
+def butterfly : List Nat → (Nat → Rat) → Nat → Rat
+  | [], v => v
+  | m :: ms, v => butterfly ms (fun l => v l + v (Nat.xor l m))
+
+/-- `D_split = 8` - the frozen FA_SCALAR value on both GPUs - reduced by the
+shader's exact mask sequence (4, 2, 1): every lane ends with the total sum.
+This is the 8-lane generalisation of `dsplit4_reduction_*` and the concrete
+cross-lane functional-equivalence statement for the scalar path's reduction. -/
+theorem butterfly8_sums_all :
+    ∀ l < 8,
+      butterfly [4, 2, 1]
+        (fun i => [1, 2, 4, 8, 16, 32, 64, 128].getD i 0) l = 255 := by
+  native_decide
+
+/-- Same reduction through the real instruction stream (`execLanes`): three
+`reduceStage` pairs (masks 4, 2, 1) over 8 lanes seeded [1,2,...,128] - the
+D_split = 8 instance of the exact instruction pattern the emitted shader
+executes. -/
+theorem dsplit8_reduction_execLanes :
+    (execLanes 16
+      (reduceStage 7 10 8 ++
+       reduceStage 7 11 9 ++
+       reduceStage 7 12 13 ++
+       [{ op := 253, args := [] }])
+      (((lanesOfMask 7 8 4 [1, 2, 4, 8, 16, 32, 64, 128]).map
+        fun st => { st with regs := arrSet st.regs 9 2 }).map
+        fun st => { st with regs := arrSet st.regs 13 1 })).map
+        (fun ss => ss.map (fun st => regGet st 7))
+      = some [255, 255, 255, 255, 255, 255, 255, 255] := by native_decide
+
+/-! ### Workgroup shared memory and barrier ordering
+
+The scalar path's two cross-lane mechanisms are (a) the shuffleXor reduction
+(proved above) and (b) shared-memory staging (`fa_kv_rows_load`,
+`k_block_to_shmem`) where lanes store to shared memory and read it back after
+a barrier.  This section adds the mechanism for (b): a shared address space
+with *pending* per-lane write queues drained by `OpControlBarrier` - so
+"writes before the barrier are visible after it" is a theorem, not an
+assumption.  Wiring `WGMem` into `stepLanes` (shared-class `OpVariable`
+handling in `Semantics.step`) remains open - recorded in PROGRESS.md.
+-/
+
+/-- A workgroup's shared state: the shared address space plus each lane's
+pending shared writes since the last barrier. -/
+structure WGMem where
+  shared : Nat → Rat
+  pending : List (List (Nat × Rat))
+
+/-- Lane `li` issues a shared store: queued, **not yet visible**. -/
+def wgStore (li : Nat) (a : Nat) (v : Rat) (wg : WGMem) : WGMem :=
+  { wg with pending := wg.pending.set li ((a, v) :: wg.pending.getD li []) }
+
+/-- Merge one lane's queue into shared memory (later entries overwrite
+earlier ones per address). -/
+def wgMerge (sh : Nat → Rat) (q : List (Nat × Rat)) : Nat → Rat :=
+  q.foldl (fun sh' p => fun a => if a = p.1 then p.2 else sh' a) sh
+
+/-- `OpControlBarrier` (opcode 247): drain every lane's pending writes into
+shared memory, in lane order, and clear the queues. -/
+def wgBarrier (wg : WGMem) : WGMem :=
+  { wg with shared := wg.pending.foldl wgMerge wg.shared,
+            pending := List.replicate wg.pending.length [] }
+
+/-- A queued write is not yet visible: `store` and `visibility` are distinct
+until the barrier. -/
+theorem wgStore_not_yet_visible :
+    (wgStore 0 17 42 { shared := fun _ => 0, pending := [[], []] }).shared 17
+      = 0 := by native_decide
+
+/-- The barrier makes every queued write visible at its address. -/
+theorem wgBarrier_makes_visible :
+    (wgBarrier (wgStore 0 17 42
+      { shared := fun _ => 0, pending := [[], []] })).shared 17 = 42 := by
+  native_decide
+
+/-- The barrier drains all lanes' queues (nothing is lost, nothing is
+pending twice). -/
+theorem wgBarrier_clears_pending :
+    (wgBarrier (wgStore 1 7 8
+      { shared := fun _ => 0, pending := [[], []] })).pending = [[], []] := by
+  rfl
+
+/-- The barrier is a no-op on memory that had no writes. -/
+theorem wgBarrier_preserves_shared :
+    (wgBarrier { shared := fun _ => 3, pending := [[], []] }).shared 99 = 3 := by
+  native_decide
+
+/-- The staging fill (`fa_kv_rows_load` shape): lane `i` writes `vals[i]` to
+shared address `i`.  Built by explicit recursion so the read-back theorem
+below can induct over it. -/
+def stageFillGo : List Rat → Nat → List (List (Nat × Rat))
+  | [], _ => []
+  | v :: rest, i => [(i, v)] :: stageFillGo rest (i + 1)
+
+def stageFill (vals : List Rat) : WGMem :=
+  { shared := fun _ => 0, pending := stageFillGo vals 0 }
+
+/-- Evaluating the merged queues: inside the filled range you read the value
+the owning lane stored; outside you read the pre-barrier memory. -/
+theorem stageFillGo_reads :
+    ∀ (vals : List Rat) (o j : Nat) (sh : Nat → Rat),
+      (List.foldl wgMerge sh (stageFillGo vals o)) j =
+        (if o ≤ j ∧ j < o + vals.length then vals.getD (j - o) 0 else sh j) := by
+  intro vals
+  induction vals with
+  | nil =>
+    intro o j sh
+    simp only [stageFillGo, List.foldl_nil, List.length_nil]
+    rw [if_neg (by omega)]
+  | cons v rest ih =>
+    intro o j sh
+    simp only [stageFillGo, List.foldl_cons, List.length_cons]
+    rw [ih]
+    by_cases h1 : o ≤ j
+    · by_cases h2 : j < o + (rest.length + 1)
+      · by_cases h3 : o + 1 ≤ j
+        · have h2L : j < o + 1 + rest.length := by omega
+          rw [if_pos ⟨h3, h2L⟩, if_pos ⟨h1, h2⟩]
+          have h4 : j - (o + 1) = (j - o) - 1 := by omega
+          have h5 : j - o = (j - o - 1) + 1 := by omega
+          rw [h5, List.getD_cons_succ, h4]
+        · have heq : j = o := by omega
+          subst heq
+          rw [if_neg (by omega), if_pos (by omega)]
+          simp [wgMerge, List.foldl_cons, List.getD_cons_zero]
+      · have hne : j ≠ o := by omega
+        rw [if_neg (by omega : ¬(o + 1 ≤ j ∧ j < o + 1 + rest.length)),
+          if_neg (by omega : ¬(o ≤ j ∧ j < o + (rest.length + 1)))]
+        simp [wgMerge, List.foldl_cons, List.foldl_nil, hne]
+    · have hne : j ≠ o := by omega
+      rw [if_neg (by omega : ¬(o + 1 ≤ j ∧ j < o + 1 + rest.length)),
+        if_neg (by omega : ¬(o ≤ j ∧ j < o + (rest.length + 1)))]
+      simp [wgMerge, List.foldl_cons, List.foldl_nil, hne]
+
+/-- **Staged-load functional equivalence**: after the fill and the barrier,
+every in-range address reads exactly the value the owning lane stored -
+the correctness statement for the scalar path's shared-memory staging. -/
+theorem stageFill_barrier_reads (vals : List Rat) (j : Nat)
+    (hj : j < vals.length) :
+    (wgBarrier (stageFill vals)).shared j = vals.getD j 0 := by
+  simp only [wgBarrier, stageFill]
+  rw [stageFillGo_reads]
+  simp [hj]
+
 end SpirvFA

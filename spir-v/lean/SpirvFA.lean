@@ -10,5 +10,7 @@ import SpirvFA.SpirvParse
 import SpirvFA.Semantics
 import SpirvFA.ScalarTuning
 import SpirvFA.CoopMatModel
+import SpirvFA.CoopMatBridge
+import SpirvFA.Cm2Instance
 import SpirvFA.Lanes
 import SpirvFA.MainBody
