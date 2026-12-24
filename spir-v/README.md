@@ -1,134 +1,105 @@
-# SPIR-V / ggml flash-attention verification (investigation)
+# Finding bugs in ggml Vulkan flash attention (and beyond) — TensorLean workspace
 
-This folder is an **investigation workspace** for adapting TensorLean's existing PTX-focused verification infrastructure to prove correctness of **ggml flash attention implemented in SPIR-V (Vulkan compute shaders)**.
+## Mission
 
-Scope constraint (per request): work in this folder should not change files outside `spir-v/` (except repository-level actions already requested, e.g. `verify/`).
+**Find bugs in software and hardware.** Two instruments, one goal:
 
-## What TensorLean currently proves (baseline)
+1. **Machine-checked models** of ggml's Vulkan flash-attention (the emitted SPIR-V is the
+   program under test) — every divergence between *spec*, *model*, and *device* is a bug lead,
+   and every gap in the proof is a place where an assumption might be wrong.
+2. **Live device execution** (Intel UHD 630 + NVIDIA RTX 3060) and **adversarial differential
+   testing** against other implementations — real hardware and real codebases are where bugs
+   actually live.
 
-TensorLean (as in this repo snapshot) is organized around:
+Emphasis per directive (2026-12-24): **everyday cases first, then boundary conditions**
+(sequence/mask/tile tails, degenerate configs, rounding edges, async interleavings,
+quantized paths, irregular shapes).
 
-- `lean/Spec/*`: tensor-level/spec language and numerics/layout abstractions (`KernelSpec` shape: `Pre`, `f_machine`, `f_math`, optional `Layout`).
-- `lean/PtxSem/Semantics/*` + `lean/PtxSemSemantics.lean`: concrete PTX operational semantics (thread/CTA/grid steps, memory, barriers, MMA/TMA/WGMMA/tcgen05, etc.).
-- `lean/Frontend/*`: PTX text frontend/parser/translation into structured form used by proof pipeline.
-- `specs/*`: kernel specs (CUDA/CuTe/DeepGEMM/FlashAttention families) written against the spec layer.
-- `proofs/*` (submodule): per-kernel-instance Lean proof artifacts (`Goal.lean`, `DataRaceFree.lean`, `Termination.lean`, `Functional.lean`, `Tolerance.lean`, etc.) checked by `proofs/tools/verify.py`.
+Bugs found so far (evidence: `FINDINGS.md`):
 
-The proof workflow is PTX-centric: "spec says what kernel computes" + "PTX semantics says what compiled kernel does" + Lean proof connects them (plus DRF/termination/tolerance).
+- **f16-quantized outputs on the advertised-f32 path** — every O cell lies on the f16 grid
+  (`Of` is `f16vec4`); error up to 8616 f32-ULPs vs the f64-correct answer.
+- **Unexplained rounding anomaly** at `Lfrcp = f32(1/Lf) → OpFConvert %half` — RTZ-like on the
+  `[0,-2]`-score rows while 19 other rows prove RNE on the same instruction; bit-identical on
+  Mesa and NVIDIA; narrowed to that exact site (dequant multiply proven RNE on both drivers).
+- **`split_kv=0` → silent all-zero output** (latent footgun; production uses `split_kv=1`).
+- Clean campaigns (no bug): async ordering (300 re-dispatches, both GPUs), N/KV boundary
+  shapes, Q8_0 KV decode (30/30 bit-exact vs F16), cross-vendor bit-identity on the scalar path.
 
-## Target: ggml flash attention in SPIR-V
+## How work is ordered
 
-`ggml` (via `llama.cpp`) ships Vulkan compute shaders for flash attention under `ggml/src/ggml-vulkan/vulkan-shaders/` (e.g. `flash_attn*.comp`, split-k reduce shaders). These are GLSL compute shaders compiled to SPIR-V and dispatched through Vulkan.
+**Easiest/simplest first, then deepen as time and compute allow** — applied in both queues:
 
-To "prove ggml flash attention in SPIR-V is correct" with TensorLean-style rigor, we need a semantics + frontend/model for SPIR-V/Vulkan execution comparable to the PTX stack, then map ggml shader variants to tensor-level specs.
+- Proofs: smallest obligation → hardest (`PROGRESS.md` §6; tolerance/Mathlib deferred until
+  needed).
+- Exploration: `BACKLOG.md` §C tiers **0 → 4** (shared differential harness → hours-scale CPU
+  targets → RTX-runnable wheels → large codebases → no-device/vendor stacks).
+- Rule: every claim carries evidence (log path, dump file, theorem name); background agents
+  work the queue; results feed back into the shared adversarial harness.
 
-## Gap analysis (PTX stack -> SPIR-V stack)
+## Current progress snapshot (2026-12-24)
 
-### 1) ISA / IR semantics layer
-**Have (PTX):** detailed instruction/state semantics (`PtxSem.Semantics.*`) including PTX-specific memory spaces, predication, barriers, WMMA/MMA async features, etc.
+- **Proofs** (`spir-v/lean/`): 18 modules, 194 theorems, **0 `sorry`**, pure Lean 4
+  (no Mathlib), pinned `v4.34.1`; `Run = RunModel` discharged for **4 concrete instances**
+  (2 Intel rows, 2 RTX scalar rows); ggml's FA_SCALAR tuner/spec-constant table machine-checked
+  for this RTX 3060; cm2 cooperative-matrix: exact semantics for **all 6 emitted opcodes** +
+  coverage of **all 41 emitted sites**; build green (`SPIRVFA_BUILD_OK`).
+- **Live campaigns** (both GPUs): bit-faithful Python device model reproduces 19/22 rows
+  bit-exactly under RNE; async/shape/Q8 campaigns above.
+- **In flight (background agents)**: (1) full RTX 3060 modeling — SIMT + tensor cores — and
+  device bug hunt (cm2 tensor-path smoke test first); (2) audit of PyTorch mem-efficient,
+  xFormers, SageAttention for bugs.
+- **Task A** (`verify/`): repo proof build in Podman, rerun-until-exitcode-0 gate (64G swap +
+  zswap + `LEAN_SLOTS=4` now in place).
+- Full state: `PROGRESS.md` · Queue: `BACKLOG.md` · Evidence: `FINDINGS.md`.
 
-**Need (SPIR-V):** a formal model of the SPIR-V subset used by ggml flash-attn shaders:
-- SPIR-V execution model for Vulkan compute: workgroup/invocation IDs, subgroup/warp-like ops (if used), storage classes (StorageBuffer/Uniform/Workgroup/PushConstant), control flow, arithmetic.
-- Memory model: buffer loads/stores, workgroup shared memory, atomics/fences/barriers (`OpControlBarrier`, `OpMemoryBarrier`), coherent/non-coherent behavior assumptions.
-- Floating-point semantics (FP16/BF16/FP32) aligned with TensorLean numerics (`Spec.Numerics.*`) and Vulkan/SPIR-V environment (rounding/denorm/NaN behavior assumptions must be explicit).
+## Assumptions (summary — full text: `ASSUMPTIONS.md`)
 
-This is the largest missing piece. A practical route is to model a *structured kernel IR* lowered from SPIR-V (or GLSL->SPIR-V) rather than full SPIR-V.
+- `expF` is **concrete** (`2^·`); no Mathlib — the numeric-tolerance obligation stays open.
+- The **emitted `.spv` is the ground truth**: its instruction words are embedded in
+  `SpirvFA/EmittedWords.lean`; proofs are about the artifact the driver actually runs.
+- **Concrete-instance proofs**, not universal symbolic simulation (deferred by design).
+- FP environment: Vulkan default **round-to-nearest-even** (no `FPRoundingMode` decoration in
+  the module); f16 arithmetic wherever `FLOAT_TYPE = float16_t`.
+- Fixtures are **byte-level probes**: input addressing is derived from shader source and
+  validated against the device (e.g. O layout law `cell(r,d) = 64·N·r + d`, confirmed by exact
+  value prediction); the probe enables `robustBufferAccess` and uses canaries for OOB detection.
+- Hardware split: Intel UHD 630 has **no** coopmat (scalar path only); RTX 3060 runs scalar +
+  `FA_COOPMAT2`; scalar outputs are bit-identical across both vendors.
+- Task A constraints: work confined to `verify/` + `spir-v/`, Podman, `git status` clean
+  outside those, `.exitcode = 0` required.
 
-### 2) Frontend / ingestion
-**Have:** PTX parser/translator (`Frontend/*`).
+## Modeling choices (high level — full text: `COMPLETE-MODEL.md`)
 
-**Need:** SPIR-V ingestion path. Options:
-1. **SPIR-V binary parser -> TensorLean SPIR-V AST** (direct, but SPIR-V is verbose).
-2. **GLSL source parser/normalizer** for ggml shaders (easier to map to source, but less faithful to executed binary).
-3. **SPIR-V -> structured IR translator** using an external disassembler (spirv-cross/spirv-dis) as a front-end prepass, then parse the normalized text/JSON inside Lean/Python tooling.
+- **Artifact-first**: model the emitted words end-to-end (parser → semantics → dispatch →
+  functional correctness → index safety → tolerance obligations) rather than re-deriving
+  from GLSL source.
+- **Three layers**: tensor spec (`SpecFA`) ← Lean execution model (`SpirvFA.*`) ← embedded
+  emitted SPIR-V; obligations decomposed as safety / DRF / termination / functional /
+  tolerance (TensorLean's proven decomposition pattern, reused).
+- **Cooperative-matrix strategy**: exact semantics per emitted opcode + per-site coverage now;
+  instance-level refinement of the whole cm2 shader and cross-lane (`Lanes.lean`) semantics are
+  the open deepening step.
+- **Two oracles bridge model and hardware**: the Lean model and a bit-faithful Python model
+  (`live/shader_model.py`) are cross-checked against device dumps; cross-vendor agreement
+  (Intel ≡ NVIDIA) filters driver-specific noise from real bugs.
+- **Divergence triage**: model≠device → fixture/model bug or device bug (worked examples in
+  `FINDINGS.md`: the byte-grid aliasing, single-lane coverage) — each resolution sharpened the
+  model.
 
-Recommendation: start with (3) for a narrow ggml flash-attn subset, producing a small structured IR with explicit control flow and memory ops.
+## Document map
 
-### 3) Execution/environment model
-**Have:** PTX launch/grid/CTA/thread model.
+| Document | Contents |
+|---|---|
+| `README.md` (this) | mission, ordering philosophy, progress snapshot |
+| `ASSUMPTIONS.md` | assumptions in detail |
+| `COMPLETE-MODEL.md` | end-to-end proof model + obligations |
+| `PROGRESS.md` | authoritative done/open state, evidence commands |
+| `FINDINGS.md` | bug findings + clean campaigns, with evidence |
+| `BACKLOG.md` | ordered queue: proof items + attention-implementation audit (tiers 0–4) |
+| `INVESTIGATION.md` | history / original gap analysis |
+| `references/` | shader sources, `.spv`/`.spvasm` evidence, instance JSONs (untracked) |
+| `verify/` | Task A: TensorLean proof build in Podman (untracked) |
 
-**Need:** Vulkan dispatch model:
-- `gl_WorkGroupSize`, `gl_NumWorkGroups`, `gl_GlobalInvocationID`, subgroup size assumptions.
-- Descriptor bindings / push constants mapping to kernel arguments.
-- Workgroup shared memory layout and lifetime.
-- Synchronization semantics for barriers and subgroup operations used by ggml flash-attn.
-
-### 4) Spec/lowering reuse
-**Have:** tensor/layout/spec abstractions are mostly ISA-agnostic.
-
-**Can reuse directly (high value):**
-- `Spec.KernelSpec` shape.
-- Tensor ops / numerics / layout-binding concepts (`Spec.TensorOps.*`, `Spec.Numerics.*`, `Spec.Lowering.*`).
-- Proof obligation decomposition pattern (DRF, termination, structural safety, functional equivalence, tolerance).
-
-**Need adaptation:** memory layout/binding from Vulkan descriptor+offset model (buffers, strides, scalar params/push constants) instead of PTX param/global layout conventions.
-
-### 5) Proof artifacts / tooling
-**Have:** `proofs/tools/verify.py` static checks and `lake` build over `Goal.lean` modules.
-
-**Need:** parallel proof tree for SPIR-V kernels (or integrated under same proofs package with different namespace), plus a verifier script that checks the same forbidden-token/import hygiene and builds SPIR-V goal modules.
-
-## ggml flash-attention (Vulkan) verification target decomposition
-
-Reference shaders (from llama.cpp): `flash_attn*.comp`, `flash_attn_cm*.comp`, `flash_attn_split_k_reduce.comp` (exact variants depend on model/config).
-
-Suggested decomposition:
-1. **Mathematical spec (tensor level)**
-   - Inputs: Q, K, V, mask (optional), scale, softcap/alibi/params as used by ggml variant.
-   - Output: attention output (and optionally LSE/stats for split-K path).
-   - Define reference semantics in `Spec` style (FP accumulation/tolerance policy explicit).
-
-2. **Implementation model (shader level)**
-   - Model one concrete variant first (smallest scalar/head-dim case, no split-K, no quantized K/V if possible).
-   - Capture dispatch geometry and loop structure (tiles over KV, online softmax, accumulation, writeback).
-
-3. **Safety/correctness obligations**
-   - Structural/memory safety: in-bounds buffer/shared accesses for valid dispatch/layout.
-   - Data-race freedom: shared-memory/barrier discipline across invocations in workgroup.
-   - Termination: bounded loops over sequence tiles.
-   - Functional correctness: shader result equals tensor spec (up to declared FP tolerance).
-
-4. **Scale-up path**
-   - Add split-K variant (`flash_attn_split_k_reduce`).
-   - Add quantized K/V paths.
-   - Add cooperative-matrix/subgroup variants (`cm1/cm2`) with architecture-specific assumptions.
-
-## Proposed incremental plan
-
-### Phase 0 — Reference capture (this folder)
-- Snapshot relevant ggml shader sources and identify variants/parameters.
-- Record exact ops/features used (barriers, subgroup ops, fp16/bf16, shared memory sizes).
-
-### Phase 1 — Minimal SPIR-V subset formalization
-- Define `SpirvSem` core: values/types, storage classes, instruction subset, workgroup execution.
-- Define memory/barrier semantics only for features used by chosen flash-attn variant.
-- Add a tiny litmus suite (load/store/barrier/control-flow) for semantics validation.
-
-### Phase 2 — Frontend/import
-- Build a translator from SPIR-V disassembly (or GLSL normalized form) into `SpirvSem` structured program.
-- Pin toolchain versions (`spirv-tools`, `glslangValidator`) in a Podman script.
-
-### Phase 3 — ggml flash-attn spec
-- Write tensor-level spec for selected ggml flash-attention variant in Lean (or spec stub + lowering contract first).
-- Document parameter/layout mapping (ggml tensor buffers -> bindings/push constants).
-
-### Phase 4 — First proof target
-- Prove a reduced configuration (fixed head dim / no mask / no split-K) end-to-end.
-- Extend to general shapes and then to optimized variants.
-
-## Risks / hard parts
-
-- **SPIR-V memory model complexity** (decorations, coherent/non-coherent, availability/visibility) is easy to over-approximate.
-- **Subgroup/cooperative-matrix ops** may require architecture-specific assumptions (Vulkan extensions / GPU model).
-- **Floating-point nondeterminism** (FMA contraction, fast-math variants, rounding) must be handled via tolerance/assumption envelope.
-- **Shader variant explosion** in ggml (many compile-time specializations) means proof reuse/parameterization is critical.
-
-## Immediate next concrete step
-
-Create a machine-readable inventory of ggml Vulkan flash-attention shader variants and the SPIR-V/GLSL features they use, then pick the smallest variant as the first formalization target.
-
-## Complete model (extended Task B)
-
-- `COMPLETE-MODEL.md`: end-to-end proof model for ggml Vulkan flash attention on this machine (Intel UHD 630 + NVIDIA RTX 3060), including scalar and cooperative-matrix (tensor-core via Vulkan coopmat) variants, state model, DRF/safety/termination/functional/tolerance obligations.
-- `model/ggml_flash_attn_vulkan.lean`: Lean-shaped model scaffold (theorem/structure skeleton; not wired into lake build).
-- `model/PROOF-OBLIGATIONS.md`: checklist of evidence/captures and proof obligations needed to discharge the model.
+The original planning-era phase plan that started this folder is preserved in git history
+(commit `099081b`) and superseded by `PROGRESS.md`.
