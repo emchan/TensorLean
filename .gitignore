@@ -5,6 +5,18 @@
 *.olean
 *.ilean
 *.c
+!spir-v/live/vulkan_fa_probe.c
 *.o
+*.olean
+.lake/
 __pycache__/
 .DS_Store
+
+# Heavy artifacts / generated data -- delivered as files outside git
+# (archives, build logs, device dumps, fixture blobs, shader references)
+verify/artifacts/
+spir-v/artifacts/
+spir-v/live/out/
+spir-v/live/fixtures/
+spir-v/live/probe
+spir-v/references/

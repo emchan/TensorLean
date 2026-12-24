@@ -1,0 +1,8 @@
+name = "SpirvFA"
+version = "0.1.0"
+defaultTargets = ["SpirvFA"]
+
+[[lean_lib]]
+name = "SpirvFA"
+globs = ["SpirvFA", "SpirvFA.+"]
+leanOptions = { autoImplicit = false }
