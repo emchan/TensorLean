@@ -33,66 +33,67 @@ exploration/audit dimension and cross-links.
 - [x] scalar campaigns: numeric (19/22 RNE model), async `FLAKY=0`, shapes, Q8_0 30/30 bit-exact
       (FINDINGS.md).
 - [ ] Re-run quant/shape campaigns after any cm2 fixture work extends `mkfixtures.py`.
-- [ ] Consider `VK_KHR_shader_float16_int8` / robustness: probe currently enables
-      `robustBufferAccess`; re-test cm2 with it OFF to expose true OOB (cm2 has
-      `cooperativeMatrixRobustBufferAccess=false` on this device).
+- [ ] Re-test cm2 with probe `robustBufferAccess` OFF to expose true OOB (device reports
+      `cooperativeMatrixRobustBufferAccess=false`).
 
-## C. Attention implementations to explore / audit (user directive 2026-12-24)
+## C. Attention implementations — bug-hunt ALL of them, ordered easiest → hardest
 
-### In progress — background audit agent (`ses_d5652caabffer6I8U1aaPMumTy`, report →
-`/home/opencode/attn-audit/FINDINGS.md`)
+Standing directive (2026-12-24): **look for bugs in every implementation below.** Ordering is by
+*exploration difficulty* = effort to reach a rigorous bug-hunt state (installable + runnable +
+comprehensible + differentially testable), not by expected bug severity. Work down the list;
+spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, two agents live).
 
-- [~] **PyTorch memory-efficient attention** — SDPA `EFFICIENT_ATTENTION` backend
-      (xformers CUTLASS lineage + newer cutlass FMHA in `aten/src/attention/`).
+### Tier 0 — cross-cutting (the engine for every tier)
+- [ ] Adversarial differential suite as reusable harness: NumPy reference + inputs {exp-overflow
+      logits ±100, subnormals, seqlen tails 1/17/127/129, causal diagonal ±1, GQA group>1,
+      all-masked rows, single-element rows} replayed against every backend we can stand up.
+      Findings in any backend → minimize into this harness.
+
+### Tier 1 — hours, local/CPU, tiny surface (start here)
+- [ ] **Triton fused-attention tutorial** (`python/tutorials/06-fused-attention.py`): single file,
+      FA2-style fwd+bwd, runnable on our RTX 3060 — full comprehension + differential vs torch
+      SDPA math. Cheapest complete target.
+- [ ] **SageAttention quant-scale math** (NumPy-portable pass): quant/dequant round-trip, zero
+      scales, scale broadcast, per-tile vs per-token — no CUDA needed for this slice.
+- [ ] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU): masks, causal, GQA,
+      tails — establishes the oracle for Tier 2 black-box tests.
+
+### Tier 2 — RTX-runnable with wheels (current audit agent has4–6)
+- [~] **SageAttention CUDA kernels** (int8 TC runs on SM86; FP8/SM89+ paths = review-only here).
+- [~] **PyTorch memory-efficient attention** (`EFFICIENT_ATTENTION`, xformers CUTLASS lineage +
+      cutlass FMHA in `aten/src/attention/`).
 - [~] **xFormers** `memory_efficient_attention` + flash/cutlass kernels.
-- [~] **SageAttention** 1/2/3 — int8/FP8 quantized QK/PV, per-thread quant, sparse; quant-scale
-      edge cases (zero scales, broadcast, per-tile vs per-token) are the prime target.
+- [ ] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
+      harness (math vs flash vs cudnn vs efficient — disagreement = bug signal); cuDNN is
+      black-box but API-level (paged KV, THD, sliding-window, sinks; docs note SM10x NaN caveat
+      for `block_mask` with cuDNN < 9.26).
+- [ ] **`flex_attention`** (`score_mod`/`mask_mod`): mask-boundary codegen, causal diagonal,
+      block-tail tiles — Inductor-generated code bugs.
 
-### PyTorch surface (from `SDPBackend` docs, torch 2.16 — verify current tree)
+### Tier 3 — large codebases: review + selective runs
+- [ ] **vLLM Triton paged attention v1/v2** (+ `FLASH_ATTN_TRITON`): extract kernels, run
+      standalone; paged-KV boundary bugs (page edges, block_table off-by-one).
+- [ ] **FLA flash-linear-attention** (triton): RWKV6/GLA/DeltaNet/RetNet/lightning — chunk-boundary
+      and recurrence state carry are classic bug classes; volume is the difficulty.
+- [ ] **Liger-Kernel / unsloth / sglang/kernel** triton ops (chunked GLA etc.).
+- [ ] **PyTorch cutlass FMHA source** (`aten/src/attention/`): reading-heavy template code;
+      wheel-based black-box + source audit (no standalone build).
+- [ ] **oneDNN MHA primitive** (Intel, CPU): buildable/runnable on this host — medium toolchain
+      effort, real execution possible.
+- [ ] **FlashAttention** (dao-AILab FA2/FA3 + triton backward): nvcc build, large codebase.
+- [ ] **FlashInfer** (mlc-ai): build + API-level differential tests (batch/paged/varlen).
 
-- [ ] `MATH` (C++ reference), `FLASH_ATTENTION` (FA2-derived/cutlass FMHA),
-      `CUDNN_ATTENTION` (cuDNN ≥9: THD varlen, paged KV `block_table`, bottom-right causal,
-      sliding-window diagonal bands, attention sinks — docs note an **SM10x NaN caveat** for
-      `block_mask` with cuDNN < 9.26), `OVERRIDEABLE`.
-- [ ] `torch.nn.attention.flex_attention` — Inductor-generated `score_mod`/`mask_mod` block-sparse
-      (codegen bugs = wrong masks, boundary tiles).
-- [ ] Per-device backends: CPU, MPS (small/flash), ROCm, XPU/Intel, HPU.
-
-### Triton attention
-
-- [ ] Triton upstream tutorial `06-fused-attention.py` (FlashAttention-2 style fwd+bwd).
-- [ ] vLLM Triton paths: paged attention v1/v2, `FLASH_ATTN_TRITON` fallback.
-- [ ] **FLA** `fla-org/flash-linear-attention` — triton kernels: RWKV6, RetNet, GLA, DeltaNet,
-      GSA, lightning/based attention (chunk-boundary + recurrence state bugs are classic).
-- [ ] Liger-Kernel (chunked GLA etc.), unsloth kernels, `sglang/kernel`.
-- [ ] Inductor codegen for flex_attention → triton (mask-folding off-by-ones).
-
-### Other public implementations
-
-- [ ] **FlashInfer** (mlc-ai) — batch/paged/varlen dense + sampling; serving standard.
-- [ ] **FlashAttention** (dao-AILab) FA2/FA3 + triton backward.
-- [ ] NVIDIA **Transformer Engine** fused MHA (FP8), **TensorRT-LLM** XQA/paged MHA, cuDNN MHA API.
-- [ ] **AMD**: **AOTriton** (the library behind PyTorch ROCm SDPA: `FLASH_ATTENTION` and
-      `EFFICIENT_ATTENTION` both route to AOTriton by default; CK optional via
-      `TORCH_ROCM_FA_PREFER_CK=1`; **0.14b dispatches among FlyDSL / Triton / AITER ASM kernels**
-      via an offline tuning DB; FA3-for-AMD landed in torch 2.7/2.8 + ROCm 7), **CK Tile**
-      attention (default flash path in ComfyUI/ROCm), **aiter** (AMD serving kernels),
-      hipFlashAttention, **FlyDSL** (AMD's DSL; attention kernels shipping in AOTriton 0.14b).
-      Known-issue lead: pytorch#200999 — gfx1100 SDPA silent wrong results, head_dim > 256,
-      efficient backend (open, Oct 2026).
-- [ ] **Intel**: oneDNN/IPEX fused attention, `intel/torch-xpu-ops` SDPA work (open tracker:
-      mem-efficient flash + logsumexp on BMG).
-- [ ] Serving stacks: vLLM/sgl-kernel attention selection matrices; llama.cpp/ggml FA (our own
-      Task B reference — cross-pollinate findings).
-- [ ] Long-shot/other: FlashMLA (DeepSeek), MLX attention (Apple), nested/THD varlen semantics
-      (cu_seqlens off-by-one is a recurring bug class).
-
-### Differential-testing idea (cheap, high yield)
-
-- [ ] One NumPy reference + adversarial suite (exp-overflow logits, subnormal, seqlen tails
-      1/17/127/129, causal diagonal, GQA group>1, all-masked rows) replayed against every CPU-runnable
-      backend we can install (torch CPU SDPA math vs any eager reference; SageAttention scale logic
-      ported to NumPy). GPU backends on the RTX 3060 only if wheels are light.
+### Tier 4 — hardest: no device, closed parts, or heavy vendor toolchains
+- [ ] **AMD stack — AOTriton / CK Tile / aiter / FlyDSL / hipFlashAttention**: NO AMD GPU on this
+      host → source + CI-artifact review only (cross-check known-issue lead pytorch#200999:
+      gfx1100, head_dim>256, efficient backend, silent wrong results, open Oct 2026).
+      Zero execution = hardest.
+- [ ] **NVIDIA Transformer Engine + TensorRT-LLM XQA/paged MHA**: heavy TRT toolchains, partly
+      closed; docs + selective API tests only.
+- [ ] **Intel oneDNN-IPEX / torch-xpu SDPA**: UHD630 (Gen9) not a torch-xpu target → review-only
+      for the XPU path (open tracker: intel/torch-xpu-ops#6282 mem-efficient flash on BMG).
+- [ ] **cuDNN MHA beyond the SDPA surface** (full THD/paged/sliding-window API): API access only,
+      docs-driven probing.
 
 ## D. Task A + repo hygiene
 
