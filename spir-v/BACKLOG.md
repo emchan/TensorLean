@@ -59,7 +59,7 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
       tails — establishes the oracle for Tier 2 black-box tests.
 
 ### Tier 2 — RTX-runnable with wheels
-- [x] **SageAttention** (audit 2026-12-24, report `/home/opencode/attn-audit/FINDINGS.md`) —
+- [x] **SageAttention** (audit 2026-12-24, report `bugs-reproduced/AUDIT-FINDINGS.md`) —
       **3 confirmed bugs**: (H) fully-masked rows attend to all keys — mask uses `-1e6` instead
       of `-inf`, cancels in softmax (`attn_qk_int8_per_block.py:49,53`, upstream Sage#419,
       regressed); (H) causal Triton OOB `k_scale` load for `seqlen % 128 ∈ [1,64]` incl. S=64 —
@@ -81,9 +81,9 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
 - [ ] Follow-ups from the audit: (a) file upstream issues for the *unreported* findings
       (smooth_v mean diluted by ceil-16 padding — up to 47% bias at kv=17, `fused.cu:334,380`;
       sm89 missing LSE tile-guard that sm80/sm90 have; zero-scale missing epsilon; MSLK split-k
-      int32 page-idx multiply) — needs a maintainer-account go-ahead; (b) vendor the Tier-0
-      harness + the3 NumPy repros from `/home/opencode/attn-audit/` into this repo once a home
-      is chosen.
+      int32 page-idx multiply) — needs a maintainer-account go-ahead; (b) the remaining Tier-0 adversarial harness (shared reference
+      suite) from `/home/opencode/attn-audit/` -- the3 NumPy repros and the full
+      audit report are now vendored in `bugs-reproduced/`.
 - [ ] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
       harness (math vs flash vs cudnn vs efficient — disagreement = bug signal); cuDNN is
       black-box but API-level (paged KV, THD, sliding-window, sinks; docs note SM10x NaN caveat

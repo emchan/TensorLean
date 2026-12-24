@@ -5,9 +5,9 @@ Evidence depths: *code* = source line re-checked directly · *repro* = executabl
 reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream issue
 **filed before our audit** (non-circular corroboration).
 
-Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit report in
-`/home/opencode/attn-audit/FINDINGS.md` (external, not yet vendored); the original
-NumPy repros + captured outputs are checked in at `../bugs-reproduced/repro/`.
+Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit report
+vendored at `bugs-reproduced/AUDIT-FINDINGS.md`; original NumPy repros + captured
+outputs in `bugs-reproduced/repro/`.
 
 ---
 
@@ -150,7 +150,7 @@ stride laws like `cell(r,d) = 64·N·r+d`, tuner spec tables) is a candidate bug
 When model and device disagree, either our fixture/model is wrong — twice already: the
 byte-grid aliasing and the single-lane col_tid coverage, each fix sharpening the model —
 or the *implementation* is wrong (B1, B2). The proof infrastructure is the divergence
-detector; the adversarial tests in `../bugs-reproduced/` are the same
+detector; the adversarial tests in `bugs-reproduced/` are the same
 reference-vs-implementation idea without the Lean.
 
 ## D. Verification methodology (how "confirmed" is earned)
@@ -170,10 +170,10 @@ reference-vs-implementation idea without the Lean.
       torch+CUDA wheel install is accepted (Tier 2 of `BACKLOG.md`).
 - [ ] File upstream issues for unreported findings (A6, A3, and B1/B3 to ggml) —
       needs maintainer-account go-ahead.
-- [x] The3 NumPy repros + `outputs.txt` vendored into `../bugs-reproduced/repro/`
-      (2026-12-24). [ ] Still open: the rest of the Tier-0 adversarial harness
-      (the shared reference suite beyond these three scripts) from
-      `/home/opencode/attn-audit/`, and vendoring the full audit `FINDINGS.md`.
+- [x] NumPy repros + `outputs.txt` vendored into `bugs-reproduced/repro/` and the
+      full audit report into `bugs-reproduced/AUDIT-FINDINGS.md` (2026-12-24).
+      [ ] Still open: the rest of the Tier-0 adversarial harness (the shared
+      reference suite beyond these three scripts) from `/home/opencode/attn-audit/`.
 
 ---
 
@@ -298,11 +298,11 @@ Expected effect: output error drops from ≤ 8616 f32-ULPs to f32-rounding dista
 the f16-grid property (Finding 1) disappears. Alternative (if f16 output is actually
 acceptable downstream): change the declared `D_TYPE` to `float16_t` so the contract
 matches reality — but that changes ggml's public behavior, so the widen-first fix is
-preferred. Report to ggml upstream using `../bugs-reproduced/test6_ggml_vulkan.py` as the
+preferred. Report to ggml upstream using `bugs-reproduced/test6_ggml_vulkan.py` as the
 minimal repro (it demonstrates the f16 grid on both Intel and NVIDIA).
 
 ### B2 — Lfrcp rounding anomaly (root cause open → fix after diagnosis)
-1. **Immediate**: ship `../bugs-reproduced/test6_ggml_vulkan.py` as the minimal
+1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` as the minimal
    cross-vendor repro (same wrong value on Mesa/Intel and NVIDIA proprietary) and
    report to both Mesa and NVIDIA — cross-stack agreement on an RTE violation points
    into the shared emitted sequence rather than one driver.
@@ -330,10 +330,10 @@ wrong answer into a loud configuration error and documents the invariant.
 
 ---
 
-## G. Reproduction kit (`../bugs-reproduced/`) — documented + reference run
+## G. Reproduction kit (`bugs-reproduced/`) — documented + reference run
 
 Self-contained tests for every bug above, pinned to the audited sources, with a
-Dockerfile and container commands (full docs: `../bugs-reproduced/README.md`).
+Dockerfile and container commands (full docs: `bugs-reproduced/README.md`).
 
 **Reference run: 2026-12-24 — 11 reproduced, 0 test errors** (`run_all.sh` exits with
 the number reproduced; 98 = a test crashed). Environment: RTX 3060 + Intel UHD 630,
@@ -353,7 +353,7 @@ SageAttention @ `eed55af` (`SAGEATTN_SKIP_CUDA_BUILD=1`, Triton-only), vendored 
 Commands (from repo root; full matrix + gotchas in the kit README):
 
 ```bash
-podman build -t bugs-reproduced -f bugs-reproduced/Dockerfile bugs-reproduced
+podman build -t bugs-reproduced -f spir-v/bugs-reproduced/Dockerfile spir-v/bugs-reproduced
 LIBCUDA=$(readlink -f /usr/lib/x86_64-linux-gnu/libcuda.so.1)
 podman run --rm --shm-size=2g \
   --device /dev/nvidia0 --device /dev/nvidiactl \

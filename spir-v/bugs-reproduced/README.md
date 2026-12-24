@@ -14,7 +14,7 @@ the exact sources that were audited. Run it, read the markers:
 ## Build (from the repository root)
 
 ```bash
-podman build -t bugs-reproduced -f bugs-reproduced/Dockerfile bugs-reproduced
+podman build -t bugs-reproduced -f spir-v/bugs-reproduced/Dockerfile spir-v/bugs-reproduced
 ```
 
 ## Run — NVIDIA GPU + Intel GPU + CPU (one container)
@@ -91,7 +91,7 @@ B1-3 3/3 on Intel UHD 630 in-container (host: also 3/3 on RTX)
 ```
 
 Environment: RTX 3060 + Intel UHD 630, driver 620.73.04, torch 2.7.1 (image),
-SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../spir-v/BUGS.md`.
+SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../BUGS.md`.
 
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with

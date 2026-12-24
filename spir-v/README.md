@@ -50,7 +50,7 @@ Bugs found so far (evidence: `FINDINGS.md`):
   device bug hunt (cm2 tensor-path smoke test first); (2) *complete* — audit of PyTorch
   mem-efficient, xFormers, SageAttention → **5 confirmed bugs** (Sage masked-row mask bug,
   Sage causal OOB `k_scale` load, Sage decode-shape mask assert, xFormers `unbind` strides,
-  Sage undefined-lane quant reads; report at `/home/opencode/attn-audit/FINDINGS.md`) — first
+  Sage undefined-lane quant reads; report at `bugs-reproduced/AUDIT-FINDINGS.md`) — first
   results of the BACKLOG §C attention-implementation sweep.
 - **Task A** (`verify/`): repo proof build in Podman, rerun-until-exitcode-0 gate (64G swap +
   zswap + `LEAN_SLOTS=4` now in place).
@@ -100,6 +100,7 @@ Bugs found so far (evidence: `FINDINGS.md`):
 | `PROGRESS.md` | authoritative done/open state, evidence commands |
 | `FINDINGS.md` | bug findings + clean campaigns, with evidence |
 | `BUGS.md` | confirmed-bug register: verification status, independent-finder links, proposed fixes, reproduction-kit results |
+| `bugs-reproduced/` | reproduction kit: per-bug tests + Dockerfile + container commands, NumPy repros (`repro/`), vendored audit report (`AUDIT-FINDINGS.md`), ggml probe kit (`kit/`) |
 | `BACKLOG.md` | ordered queue: proof items + attention-implementation audit (tiers 0–4) |
 | `INVESTIGATION.md` | history / original gap analysis |
 | `references/` | shader sources, `.spv`/`.spvasm` evidence, instance JSONs (untracked) |

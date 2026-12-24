@@ -1,5 +1,5 @@
 # Reproduction kit for BUGS.md — build from the repo root:
-#   podman build -t bugs-reproduced -f bugs-reproduced/Dockerfile bugs-reproduced
+#   podman build -t bugs-reproduced -f spir-v/bugs-reproduced/Dockerfile spir-v/bugs-reproduced
 #
 # Base: PyTorch runtime (torch + bundled triton) with CUDA userland libs.
 # Everything else is pinned to the audited sources.
