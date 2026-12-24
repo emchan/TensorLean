@@ -1,0 +1,94 @@
+# bugs-reproduced — standalone reproduction kit for `BUGS.md`
+
+Every bug in the register, as a self-contained test case + container, pinned to
+the exact sources that were audited. Run it, read the markers:
+
+```
+[REPRODUCED]      bug demonstrated on this hardware
+[NOT OBSERVED]    bug did not trigger in this run (spec-UB may still hold)
+[CONTROL]/[SKIPPED] sanity / device not available
+```
+
+`run_all.sh` exits with the **number of reproduced bugs** (98 = a test crashed).
+
+## Build (from the repository root)
+
+```bash
+podman build -t bugs-reproduced -f bugs-reproduced/Dockerfile bugs-reproduced
+```
+
+## Run — NVIDIA GPU + Intel GPU + CPU (one container)
+
+The host driver library must appear **as a real file** under its soname (a plain
+`-v` of the `libcuda.so.1` symlink mounts a dangling link inside the container):
+
+```bash
+LIBCUDA=$(readlink -f /usr/lib/x86_64-linux-gnu/libcuda.so.1)
+podman run --rm --shm-size=2g \
+  --device /dev/nvidia0 --device /dev/nvidiactl \
+  --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools \
+  --device /dev/dri \
+  -v "$LIBCUDA:/usr/lib/x86_64-linux-gnu/libcuda.so.1:ro" \
+  -v "$LIBCUDA:/usr/lib/x86_64-linux-gnu/libcuda.so:ro" \
+  bugs-reproduced
+```
+
+(`.so.1` is what the driver loader dlopens; the unversioned `.so` is what Triton's
+`-lcuda` link step needs. `run_all.sh` runs `ldconfig` first so
+`find_library("cuda")` resolves.)
+
+## Run — Intel-only (Vulkan + CPU; no NVIDIA devices needed)
+
+```bash
+podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
+```
+
+## Test matrix
+
+| Test | BUGS.md | Target | Device needed | Expected |
+|---|---|---|---|---|
+| `test1_sage_mask_leak.py` | A1 (Sage#419) | `attn_qk_int8_per_block` mask `-1e6` leak + `-inf` NaN | NVIDIA (Triton) | 2× `[REPRODUCED]` |
+| `test2_sage_causal_oob.py` | A2 (Sage#418) | causal OOB `k_scale` at `seqlen%128 ∈ [1,64]` | NVIDIA | `[REPRODUCED]` at S=64, `[CONTROL]` clean at S=128 |
+| `test3_sage_varlen_mask.py` | A3 | varlen causal missing `qo_len==kv_len` guard | NVIDIA | control assert fires; varlen `[REPRODUCED]` (silent top-left) |
+| `test4_xformers_unbind.py` | A4 (xformers#1417) | `unbind(dim=-1)` negative-dim strides | **CPU only** (vendored audited files) | up to 3× `[REPRODUCED]` |
+| `test5_sage_quant_scale.py` | A5 (Sage#423) | quant `tl.load` without `other=` + missing epsilon | NVIDIA | `[REPRODUCED]` zero-scale; tail-lane observation honest |
+| `test6_ggml_vulkan.py` | B1/B2/B3 | ggml f16-store, `Lfrcp` rounding anomaly, `split_kv=0` zeros | **Vulkan: Intel (required) + RTX (if ICD visible)** | 3× `[REPRODUCED]` per device |
+
+**Platform honesty**: SageAttention's kernels are CUDA/Triton (NVIDIA-only) — there is
+no Intel execution path to test (not a gap; a platform limit). The Intel GPU is covered
+by `test6` (the ggml Vulkan findings, on the UHD 630 via mesa/iris), and `test4` is
+CPU. `test6` also re-runs on the RTX when its Vulkan ICD is visible (mount the host
+`/usr/share/vulkan/icd.d` for that).
+
+## Pins (exact reproduction)
+
+| Component | Pin |
+|---|---|
+| Base image | `pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime` |
+| SageAttention | git `eed55afe8c3213a2e32a7d6aec150fd79d6e49f5` (`SAGEATTN_SKIP_CUDA_BUILD=1`, Triton-only) |
+| xFormers | vendored `xformers/ops/{unbind,common}.py` from `a2944949717bcc6831d853f072f3be4276790a09` |
+| ggml shader | `kit/flash_attn.spv` (snapshot of `spir-v/references/spirv/`, sha in `spir-v/`) |
+| Probe/model/fixtures | `kit/{vulkan_fa_probe.c,shader_model.py,mkfixtures.py}` (snapshots of `spir-v/live/`) |
+| Test host (reference run) | RTX 3060 + Intel UHD 630, driver 620.73.04, podman |
+
+Upstream issues: [Sage#418](https://github.com/thu-ml/SageAttention/issues/418) ·
+[Sage#419](https://github.com/thu-ml/SageAttention/issues/419) ·
+[Sage#423](https://github.com/thu-ml/SageAttention/issues/423) ·
+[xformers#1417](https://github.com/facebookresearch/xformers/issues/1417) — all filed
+independently before this audit (2026-11-11 … 2026-12-20).
+
+## Reference run (2026-12-24)
+
+**11 reproduced, 0 test errors** (`run_all.sh` exit code = reproduced count):
+
+```
+A1  2/2  bool-mask leak 0.3408 (== upstream #419) · float -inf 64/64 NaN
+A2  1/1  S=64 -> 4096 NaNs (== upstream #418); S=128 control clean
+A3  1/1  sibling asserts (control); varlen silent top-left +10.0 vs bottom-right -7.5
+A4  3/3  backward IndexError · (3,2) vs (2,3) · strides (1,6,1) -> 12/16 wrong
+A5  1/2  zero-scale 4/4 == 0.0 REPRODUCED; tail-lane UB NOT OBSERVED (allocator zeros)
+B1-3 3/3 on Intel UHD 630 in-container (host: also 3/3 on RTX)
+```
+
+Environment: RTX 3060 + Intel UHD 630, driver 620.73.04, torch 2.7.1 (image),
+SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../BUGS.md`.

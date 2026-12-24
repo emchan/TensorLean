@@ -6,6 +6,7 @@
 *.ilean
 *.c
 !spir-v/live/vulkan_fa_probe.c
+!bugs-reproduced/kit/vulkan_fa_probe.c
 *.o
 *.olean
 .lake/

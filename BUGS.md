@@ -1,0 +1,370 @@
+# BUGS.md — confirmed-bug register
+
+Every bug this project has found, with **verification status** as of 2026-12-24.
+Evidence depths: *code* = source line re-checked directly · *repro* = executable
+reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream issue
+**filed before our audit** (non-circular corroboration).
+
+Full evidence: ggml findings in `spir-v/FINDINGS.md`; attention-ecosystem audit in
+`/home/opencode/attn-audit/FINDINGS.md` (+ `repro/` with 3 scripts and outputs).
+
+---
+
+## A. Attention implementations (audit, 2026-12-24)
+
+### A1. SageAttention — fully-masked rows attend to all keys — **CONFIRMED · REPRODUCED (GPU)**
+- `sageattention/triton/attn_qk_int8_per_block.py:49,53` adds a **finite `-1.0e6`**
+  mask penalty instead of `-inf`; it cancels in the online softmax (`qk - m_ij`), so a
+  fully-masked row inside a partially-masked tile attends to **all** keys. Float `-inf`
+  masks instead produce NaN (`(-inf) - (-inf)`).
+- **code** ✅ verbatim (both mask sites) · **repro** ✅ our NumPy port (row norm 8.18 vs
+  reference 0) · **independent** ✅ [Sage#419](https://github.com/thu-ml/SageAttention/issues/419)
+  (filed 2026-12-08, GPU repro on RTX PRO 6000: all-False row mean 0.3408 ≠ 0) — also
+  documents the sibling `-inf`→NaN bug our audit did *not* claim (we under-reported this file).
+- Reachability: per-block public entry points (`sageattn_qk_int8_pv_fp16_triton`);
+  upstream notes some `core.py` dispatch branches don't forward `attn_mask` at all.
+
+### A2. SageAttention — causal Triton OOB `k_scale` load — **CONFIRMED · REPRODUCED (GPU)**
+- `attn_qk_int8_per_block_causal.py:31,40`: STAGE-2 `hi` not clamped to `kv_len`, and
+  `k_scale = tl.load(K_scale_ptr)` is **unmasked** (the `k` load *is* masked) → reads past
+  the scale tensor whenever `1 <= seqlen % 128 <= 64` (**including S=64**; our exhaustive
+  index check: 512/1024 lengths) → UB + intermittent all-NaN tiles (NaN scale × masked 0).
+- **code** ✅ verbatim · **repro** ✅ our exhaustive index check · **independent** ✅
+  [Sage#418](https://github.com/thu-ml/SageAttention/issues/418) (filed 2026-12-07, GPU
+  repro: S=64 → 4096/4096 NaNs, S=128 clean; also covers the `_varlen` sibling).
+
+### A3. SageAttention — varlen/CUDA causal missing `qo_len == kv_len` validation — **VALIDATION GAP · REPRODUCED (GPU)**
+- The non-varlen Triton causal kernel asserts the precondition
+  (`attn_qk_int8_per_block_causal.py:150`); the **varlen file has zero asserts**, and
+  `core.py` only states the precondition in **docstrings** (6×) — no runtime guard anywhere.
+  Violating it (decode shapes: q=1, kv=8) silently applies a top-left mask instead of
+  erroring: row0 allows 1 key vs SDPA bottom-right's 8.
+- **code** ✅ (grep: exactly one assert in the family, none in varlen/dispatch) ·
+  **repro** ✅ mask-table diff · **independent**: none (ours to file).
+- Classification: documented precondition + silently-wrong output = missing validation,
+  not an unreported math bug.
+
+### A4. xFormers — `unbind(dim=-1)` wrong strides — **CONFIRMED · REPRODUCED (CPU)**
+- `xformers/ops/unbind.py:21,66`: guard `dim > ndim` with **no negative-dim
+  normalization** → `get_stack_strides`/`as_strided` with scrambled strides → silent
+  wrong results (our repro: **8/12 elements wrong**), plus backward `IndexError` and
+  `stack_or_none` wrong shape.
+- **code** ✅ verbatim · **repro** ✅ our stride repro (contrast: MSLK's fixed copy) ·
+  **independent** ✅ [xformers#1417](https://github.com/facebookresearch/xformers/issues/1417)
+  (filed 2026-11-11, CPU repros: `[3,2]` vs correct `[2,3]`) — same issue also
+  independently confirms our packaging finding: importing `xformers.ops` warns `mslk`
+  is missing and **attention ops are unavailable** (main moved to `meta-pytorch/MSLK`;
+  PyPI `mslk` is an empty placeholder → plain `pip install xformers` = non-functional
+  attention).
+
+### A5. SageAttention — undefined masked lanes poison quant scales — **CONFIRMED · REPRODUCED (GPU, A5a); A5b not triggered this run**
+- `quant_per_block.py:39,42` (and five sibling kernels): `tl.load(..., mask=...)` with
+  **no `other=`** feeds `tl.max(tl.abs(x))` — Triton documents masked-without-other lanes
+  as *undefined* → tail-block scales can be inflated/NaN'd (our port: 7.9e27 or NaN vs
+  true 0.019); `quant_per_block` also lacks the zero-scale `+1e-7` epsilon its
+  `quant_per_thread` sibling has (0/0 → NaN).
+- **code** ✅ verbatim · **repro** ✅ NumPy port (semantics, not execution) ·
+  **independent** ✅ [Sage#423](https://github.com/thu-ml/SageAttention/issues/423)
+  (filed 2026-12-20, same root cause across **all six** quant kernels; explicitly
+  "source inspection, not executed in a live runtime" — same epistemic status as ours).
+- Honest caveat: **nobody has demonstrated the on-hardware garbage magnitude** —
+  spec-level UB certain, empirical impact open (Tier-2 GPU execution would settle it).
+
+### A6. Lower-severity audit notes (not yet filed upstream — needs go-ahead)
+- smooth_v mean diluted by ceil-16 padding: **up to 47 % bias at kv=17**
+  (`fused.cu:334,380`); sm89 missing the LSE tile-guard that sm80/sm90 have;
+  Sage CUDA int32 strides (same class as their already-fixed Triton int64 bug);
+  MSLK split-k int32 page-index multiply (latent).
+
+### A7. Found independently by other users (links verified, all pre-date our audit)
+
+| Upstream issue | Reporter | Filed | What they found | Relation to our audit |
+|---|---|---|---|---|
+| [Sage#419](https://github.com/thu-ml/SageAttention/issues/419) | cervoliu | 2026-12-08 | `-1e6` mask leak **and** `-inf`→NaN in `attn_qk_int8_per_block`, with GPU repro | independently rediscovered the leak (A1a) and reproduced their NaN path too (A1b) |
+| [Sage#418](https://github.com/thu-ml/SageAttention/issues/418) | cervoliu | 2026-12-07 | causal OOB `K_scale` + NaN poisoning for `1 <= kv_len%128 <= 64`, GPU repro | independently rediscovered the same condition via exhaustive index check (A2) |
+| [Sage#423](https://github.com/thu-ml/SageAttention/issues/423) | xfluxor | 2026-12-20 | missing `other=0.0` in all six quant kernels + missing epsilon (source inspection) | same root cause found independently (A5); we add NumPy-port quantification |
+| [xformers#1417](https://github.com/facebookresearch/xformers/issues/1417) | ZainnQureshii | 2026-11-11 | negative-dim `unbind`/`stack_or_none` wrong shape + backward failure, CPU repro | independently found the silent wrong-strides variant (A4c) and confirmed the `mslk` packaging trap |
+
+### Checked clean (audit)
+PyTorch mem-efficient at HEAD (int64-offset fix, causal enum mapping, bias
+materialization, flash non-square-causal guard, CK top-left + all-false-mask fixes all
+verified present); Sage equal-length causal math, GQA strides, per-thread scale↔row
+mapping, online-softmax overflow safety (±100 logits, kv=1, all-equal), quant
+round-trip ≤ scale/2.
+
+---
+
+## B. ggml Vulkan flash-attention (live + model campaign; detail in `spir-v/FINDINGS.md`)
+
+### B1. "f32acc" path stores f16-quantized outputs — **CONFIRMED · REPRODUCED (Intel + NVIDIA)**
+- Every nonzero O cell in all 60 device dumps lies on the f16 grid although binding 5 is
+  `float`: `Of` is `FLOAT_TYPEV4` (f16) and `FLOAT_TYPE(Lfrcp)` casts
+  (`flash_attn.comp:189,821`). Error up to **8616 f32-ULPs** vs f64-correct.
+- **code** ✅ source · **repro** ✅ all dumps (grid check) — not yet reported upstream.
+
+### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA), ROOT CAUSE OPEN**
+- `[0,-2]`-score rows take an RTZ-like value (position 1048.576 → 1048) while 19 other
+  rows (incl. near-halfway .905/.99) prove RNE on the same instruction; **bit-identical on
+  Mesa/Intel and NVIDIA proprietary**; narrowed: the Q8 dequant `d*qs` multiply rounds RNE
+  correctly on both drivers → anomaly is specific to that `OpFConvert` site.
+- **repro** ✅ device dumps + fixtures (`shapes/{neg,negswap,negv21,disc*,ndisc*}`) —
+  root cause open (see `spir-v/BACKLOG.md` §A).
+
+### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA)**
+- KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
+  ggml push uses `split_kv = 1`; not a production bug, a silent-corruption trap.
+
+### Clean campaigns (no bug)
+Async ordering (300 re-dispatches ×2 GPUs, `FLAKY=0`); OOB canary clean + `global_row < N`
+guard live-verified; N/KV boundary shapes; Q8_0 KV decode **30/30 bit-exact vs F16**
+(incl. byte-grid-aliased cells); cross-vendor bit-identity on the scalar path.
+
+---
+
+## C. How the proof found these (proof → bug pipeline)
+
+The ggml bugs (B1–B3) were not found by reading code — they fell out of building a
+machine-checked model of the *emitted* SPIR-V and forcing it to agree with hardware:
+
+1. **B1 (f16 store) — a failed tolerance obligation.** Spec layer: binding 5 is
+   `float` (the "f32acc" contract). Model layer: executing the embedded emitted words
+   shows `Of : FLOAT_TYPEV4 = f16` + `FLOAT_TYPE(Lfrcp)` casts. Device layer: **every**
+   output cell in 60 dumps lies on the f16 grid — an easily-proved property. Spec says
+   f32, semantics says f16, device agrees with semantics → implementation violates its
+   own declared type; the functional/tolerance obligation fails by up to 8616 f32-ULPs.
+2. **B2 (rounding anomaly) — a violated proved assumption.** The model assumes IEEE
+   round-to-nearest-even (Vulkan default; the module carries no `FPRoundingMode`
+   decoration). The bit-faithful model matched the device on 19/22 rows; the three
+   exceptions shared one score pattern → not noise: the assumption fails at exactly one
+   site (`OpFConvert %half` of `Lfrcp`). The Q8 midpoint probe — designed from the
+   model's exact arithmetic — then *proved* the neighboring `d*qs` multiply rounds RNE
+   on both drivers, isolating the violation to that site.
+3. **B3 (split_kv=0) — a provable degenerate case.** Loop-bound semantics in the model
+   (`end_j` collapses when `split_kv = 0`) yield a theorem: *O = 0 for all inputs*. A
+   configuration the tuner can select that provably computes silent zeros is a bug —
+   found by total-correctness reasoning on a boundary config.
+
+**General principle:** every proved assumption (rounding mode, bounds-off indexing,
+stride laws like `cell(r,d) = 64·N·r+d`, tuner spec tables) is a candidate bug site.
+When model and device disagree, either our fixture/model is wrong — twice already: the
+byte-grid aliasing and the single-lane col_tid coverage, each fix sharpening the model —
+or the *implementation* is wrong (B1, B2). The proof infrastructure is the divergence
+detector; the adversarial tests in `bugs-reproduced/` are the same
+reference-vs-implementation idea without the Lean.
+
+## D. Verification methodology (how "confirmed" is earned)
+
+1. **Code**: claim re-checked against the actual file/line by a second pass (not trusted
+   from the audit summary).
+2. **Repro**: executable reproduction (NumPy port at minimum; CPU/GPU when available).
+3. **Independent**: an upstream issue **filed before our audit** containing its own repro —
+   rules out circular self-confirmation.
+4. Status labels are honest: *CONFIRMED* = all applicable layers passed;
+   *VALIDATION GAP* = code-certain, classification judgment; *CONFIRMED (static)* =
+   spec-level certain, hardware impact unproven.
+
+## E. Open follow-ups
+
+- [ ] GPU execution pass for A5 (and A1/A2 re-verification on our RTX 3060) once a
+      torch+CUDA wheel install is accepted (Tier 2 of `spir-v/BACKLOG.md`).
+- [ ] File upstream issues for unreported findings (A6, A3, and B1/B3 to ggml) —
+      needs maintainer-account go-ahead.
+- [ ] Tier-0 adversarial harness + the3 NumPy repros: vendor from
+      `/home/opencode/attn-audit/` into this repo (home TBD).
+
+---
+
+## F. Proposed fixes (per bug)
+
+Diffs are *proposed* patches aligned to the audited sources; A1/A2/A4/A5 mirror what
+the upstream reporters themselves suggested. None have been sent upstream yet.
+
+### A1 — Sage mask (`-1e6` / `-inf` NaN) → aligns with Sage#419's suggested fix
+```diff
+# sageattention/triton/attn_qk_int8_per_block.py, _attn_fwd_inner
+             if mask_block is not None:
+                 if mask_block.dtype == tl.int1:
+-                    qk = qk + tl.where(mask_block, 0, -1.0e6)
++                    qk = tl.where(mask_block, qk, float("-inf"))
+                 else:
+                     qk = qk + mask_block
+             else:
+-                qk += tl.where(k_mask, 0, -1.0e6)
++                qk = tl.where(k_mask, qk, float("-inf"))
+             m_ij = tl.maximum(m_i, tl.max(qk, 1))
+-            qk = qk - m_ij[:, None]        # (-inf) - (-inf) = NaN on all-masked rows
++            safe_m = tl.where(m_ij == float("-inf"), 1.0, m_ij)
++            p = tl.math.exp2(qk - safe_m[:, None])
++            p = tl.where(m_ij[:, None] == float("-inf"), 0.0, p)
+```
+plus the matching `alpha` guard for `m_i - m_ij`, and a final
+`acc / tl.where(l_i > 0, l_i, 1.0)` so an all-masked row yields 0 instead of NaN.
+
+### A2 — Sage causal OOB `k_scale` → aligns with Sage#418's suggested fix
+```diff
+# sageattention/triton/attn_qk_int8_per_block_causal.py (and _varlen), STAGE == 2
+     elif STAGE == 2:
+-        lo, hi = start_m * BLOCK_M, (start_m + 1) * BLOCK_M
++        lo = start_m * BLOCK_M
++        hi = tl.minimum((start_m + 1) * BLOCK_M, kv_len)   # never walk past kv_len
+         lo = tl.multiple_of(lo, BLOCK_M)
+```
+`hi` clamping removes the out-of-bounds second iteration (the `k_scale` load becomes
+in-bounds). Second half of #418's fix — NaN-proof the additive mask:
+`qk += tl.where(mask, 0, float('-inf'))` → `qk = tl.where(mask, qk, float('-inf'))`
+(both causal files; `NaN + (-inf) == NaN` is what poisons the whole tile).
+
+### A3 — Sage varlen/CUDA causal missing guard (ours)
+```diff
+# sageattention/triton/attn_qk_int8_per_block_causal_varlen.py, forward()
++    for i in range(cu_seqlens_q.shape[0] - 1):
++        qo = int(cu_seqlens_q[i + 1] - cu_seqlens_q[i])
++        kv = int(cu_seqlens_k[i + 1] - cu_seqlens_k[i])
++        assert qo == kv, "qo_len and kv_len must be equal for causal attention"
+```
+Same assert in the CUDA causal entry point. This matches the documented contract
+(`core.py`: "Only applicable when qo_len == kv_len") and the non-varlen kernel's
+existing `:150`. If decode-shaped causal (`qo != kv`) is ever *wanted*, the correct
+feature is bottom-right alignment (`offs_n >= offs_m + kv_len - qo_len`) — a deliberate
+change, not a silent one.
+
+### A4 — xFormers `unbind(dim=-1)` → port MSLK's normalization back (aligns with xformers#1417)
+```diff
+# xformers/ops/unbind.py
+ def get_stack_strides(tensors, dim):
+-    if len(tensors) <= 1 or dim > tensors[0].ndim:
++    if len(tensors) <= 1:
+         return None
++    ndim = tensors[0].ndim
++    dim = dim + ndim + 1 if dim < 0 else dim          # normalize like torch.stack
++    if dim > ndim:
++        return None
+```
+```diff
+ def _stack_or_none_fw(tensors, dim):
++    if dim < 0:
++        dim += tensors[0].ndim + 1                    # used for input_shape.insert
+     strides = get_stack_strides(tensors, dim)
+```
+`_Unbind.backward` and `_StackOrNone.backward` are then fixed transitively (both route
+through these two functions). Add regression tests for `dim=-1`: backward on a 1-D
+tensor, `stack_or_none` shape vs `torch.stack`, and the column-slice strides case.
+(The MSLK vendored copy already contains this normalization — the bug is that xformers
+still ships its own stale local file.)
+
+### A5 — Sage quant `other=` + epsilon → aligns with Sage#423's suggested fix
+Applies to all six kernels (`quant_per_block.py`, `quant_per_block_varlen.py`, four in
+`quant_per_thread.py`):
+```diff
+-    x = tl.load(input_ptrs, mask=offs_n[:, None] < L)
++    x = tl.load(input_ptrs, mask=offs_n[:, None] < L, other=0.0)
+```
+```diff
+# quant_per_block.py / quant_per_block_varlen.py only (per_thread already has it)
+-    scale = tl.max(tl.abs(x)) / 127.
++    scale = tl.max(tl.abs(x)) / 127. + 1e-7
+```
+`other=0.0` makes tail lanes defined for `tl.max`; the epsilon removes the `0/0 → NaN`
+division inside the kernel (today it only *looks* safe because `NaN.to(int8)` happens to
+produce benign bits on current hardware — spec-UB regardless).
+
+### A6 — lower-severity audit notes (ours)
+- **smooth_v padding bias** (`fused.cu:334,380`): divide by the **valid** count, not the
+  ceil-padded block length — accumulate `n_valid` (masked) alongside the sum:
+  `mean = sum(x * valid) / n_valid` (currently up to 47 % bias at kv=17).
+- **sm89 LSE tile-guard**: port the guard already present in the sm80/sm90 kernels to
+  the sm89 path (skip/zero LSE writes for tiles outside the kv range).
+- **`mslk` packaging trap**: publish real `mslk` wheels matching xformers main (or keep
+  the kernels inside xformers until then); until fixed, `xformers.ops` should *raise*
+  with an install hint when attention ops are unavailable instead of a soft warning —
+  plain `pip install xformers` currently yields a package whose attention does nothing.
+
+### B1 — ggml f16 store on the f32 contract (ours; not yet reported upstream)
+Keep the contract: perform normalization in `ACC_TYPE` on the f32acc path, widening
+*before* the reciprocal multiply (f16acc variant unchanged):
+```diff
+# flash_attn.comp, f32acc normalize (lines ~813-825)
+-    Lfrcp = FLOAT_TYPE(1.0f / Lf);        # f16 cast halves precision
+-    Of    = FLOAT_TYPE(eMf) * Of;         # f16 scale
++    // f32acc: widen first so the advertised f32 output keeps f32 precision
++    Of    = ACC_TYPE(Of) * ACC_TYPE(eMf);
++    Lfrcp = ACC_TYPE(1.0f) / ACC_TYPE(Lf);
+     data_o[...] = D_TYPE(Of * Lfrcp);      # D_TYPE = float: store widened f32
+```
+Expected effect: output error drops from ≤ 8616 f32-ULPs to f32-rounding distance, and
+the f16-grid property (Finding 1) disappears. Alternative (if f16 output is actually
+acceptable downstream): change the declared `D_TYPE` to `float16_t` so the contract
+matches reality — but that changes ggml's public behavior, so the widen-first fix is
+preferred. Report to ggml upstream using `bugs-reproduced/test6_ggml_vulkan.py` as the
+minimal repro (it demonstrates the f16 grid on both Intel and NVIDIA).
+
+### B2 — Lfrcp rounding anomaly (root cause open → fix after diagnosis)
+1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` as the minimal
+   cross-vendor repro (same wrong value on Mesa/Intel and NVIDIA proprietary) and
+   report to both Mesa and NVIDIA — cross-stack agreement on an RTE violation points
+   into the shared emitted sequence rather than one driver.
+2. **Candidate workaround (unverified, needs root cause)**: avoid converting `1/Lf`
+   altogether — normalize by an f16 division (`Of / FLOAT_TYPE(Lf)`) or fold the
+   reciprocal into the existing `eMf` scaling, so no standalone `OpFConvert %half` of
+   the intermediate occurs. Whether the anomaly follows the *value* (1048.576) or the
+   *instruction site* decides if this helps — that's exactly what the planned `Lf` sweep
+   (BACKLOG §A) will answer.
+3. **Until then**: keep it as a documented assumption gap (RTE holds everywhere except
+   this site) — models and proofs state the exception explicitly.
+
+### B3 — `split_kv=0` silent zeros (ours; latent footgun)
+Fix at the host, where the invalid config is created (production never sets
+`split_kv=0`, so a defensive check cannot regress anything):
+```diff
+# ggml-vulkan.cpp, flash-attention push setup / dispatch
++    // split_kv disabled must mean "one chunk", not "zero chunks":
++    // k_num==0 makes the shader's KV-tile loop empty -> silent all-zero output.
++    GGML_ASSERT(p.split_kv != 0 || p.k_num == 1);
+```
+(or normalize: `if (p.split_kv == 0) p.k_num = 1;`). Shader-side alternative: make the
+loop bound `max(k_num, 1)` — but the host assert is preferable: it turns a silent
+wrong answer into a loud configuration error and documents the invariant.
+
+---
+
+## G. Reproduction kit (`bugs-reproduced/`) — documented + reference run
+
+Self-contained tests for every bug above, pinned to the audited sources, with a
+Dockerfile and container commands (full docs: `bugs-reproduced/README.md`).
+
+**Reference run: 2026-12-24 — 11 reproduced, 0 test errors** (`run_all.sh` exits with
+the number reproduced; 98 = a test crashed). Environment: RTX 3060 + Intel UHD 630,
+driver 620.73.04, podman, image `docker.io/pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime`,
+SageAttention @ `eed55af` (`SAGEATTN_SKIP_CUDA_BUILD=1`, Triton-only), vendored xformers
+@ `a294494`, ggml kit = snapshots of `spir-v/{live,references}`.
+
+| Test file | Bug | Reference-run result |
+|---|---|---|
+| `test1_sage_mask_leak.py` | A1 | **2/2 REPRODUCED** — bool-mask leak mean `0.3408` (exactly upstream #419's observed value) vs SDPA 0.0; float `-inf` → 64/64 NaN |
+| `test2_sage_causal_oob.py` | A2 | **1/1 REPRODUCED** — S=64 → 4096/4096 NaNs (matches #418); S=128 control clean |
+| `test3_sage_varlen_mask.py` | A3 | **1/1 REPRODUCED** — non-varlen sibling asserts (control); varlen stays silent, top-left `+10.0` vs bottom-right expectation `-7.5` |
+| `test4_xformers_unbind.py` | A4 | **3/3 REPRODUCED** — backward `IndexError`; `(3,2)` vs `(2,3)`; strides `(1,6,1)` → 12/16 elements wrong |
+| `test5_sage_quant_scale.py` | A5 | **1/2** — zero-scale: 4/4 scales `== 0.0` (in-kernel `0/0`) REPRODUCED; tail-lane UB **NOT OBSERVED** (measured ≈ reference within 0.02% → allocator returned zeros; spec-UB still stands per #423) |
+| `test6_ggml_vulkan.py` | B1, B2, B3 | **3/3 REPRODUCED on the Intel UHD 630** in-container (host run: 3/3 on RTX too) — f16 grid, RTZ-like `0.1039428711` ≠ RNE `0.1040649414`, split0 all-zero |
+
+Commands (from repo root; full matrix + gotchas in the kit README):
+
+```bash
+podman build -t bugs-reproduced -f bugs-reproduced/Dockerfile bugs-reproduced
+LIBCUDA=$(readlink -f /usr/lib/x86_64-linux-gnu/libcuda.so.1)
+podman run --rm --shm-size=2g \
+  --device /dev/nvidia0 --device /dev/nvidiactl \
+  --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools \
+  --device /dev/dri \
+  -v "$LIBCUDA:/usr/lib/x86_64-linux-gnu/libcuda.so.1:ro" \
+  -v "$LIBCUDA:/usr/lib/x86_64-linux-gnu/libcuda.so:ro" \
+  bugs-reproduced
+# Intel-only (Vulkan + CPU): podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
+```
+
+Engineering notes from the reference run (documented in the kit README): podman mounts
+a symlinked `-v` source as a *dangling* link (mount `readlink -f` output under both
+`libcuda.so.1` and `libcuda.so`), `ldconfig` runs first for Triton's discovery, the
+SageAttention Triton kernels load via a synthetic-parent import (`_sage_triton.py`)
+because `SAGEATTN_SKIP_CUDA_BUILD` leaves the package `__init__` unimportable, and
+`vulkan.h` needs `libx11-dev`.
