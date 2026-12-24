@@ -854,3 +854,97 @@ matching the NV layout's "strides are in blocks when blockSize != 1" rule; note 
   shape): a malformed or hostile push is a GPU-wedge, not a NaN. Suggested
   hardening: `max(1u, neq2/nek2)` or a host-side assert.
 
+
+### 8.12 AMD Radeon 780M (RADV) follow-up — scalar cross-checks, B4/B5, and modeling gaps (2026-12-24)
+Hardware: host GPU is the integrated **AMD Radeon 780M** (Phoenix3, PCI `1002:1900`,
+`/dev/dri/renderD128`, no NVIDIA). In podman with `--device /dev/dri`, the
+`bugs-reproduced` image reports `AMD Unknown (RADV GFX1103_R1)` (Mesa 23.2.1);
+mounting host `/usr/share/vulkan/icd.d` + host libs into `ubuntu:24.04` reports
+`AMD Radeon 780M Graphics (RADV PHOENIX)` (Mesa 25.2.8). All shader runs below use
+the scalar `kit/flash_attn.spv` (`FA_SCALAR`) with `--device AMD`; the cm2 SPIR-V is
+not runnable on RADV (see gaps). Reproducer:
+`spir-v/run_amd_radv_followup_in_podman.sh`.
+
+- **B1–B3:** already 3/3 on 780M (`BUGS.md` §G). New 22-row B2 sweep is
+  bit-identical on Mesa 23.2.1 and 25.2.8: model RNE matches **19/22**, model RTZ
+  **14/22**; the only non-RNE rows are `neg`, `negswap`, `negv21` (all `[0,-2]`
+  scores, `Lfrcp = f32(1/3.90625) = 0x3e83126f`, halfway between f16 values
+  0.255859375 / 0.256103515625; device picks the lower value), exactly as on Intel
+  and NVIDIA. Q8_0 dequant `d*qs` rounds RNE on 780M: `vmult` is bit-identical to
+  F16; K-side `qmult` remains a negative control (`0.388671875`, absorbed by exp2).
+- **B4 reproduced on the scalar path.** Using the same twin construction as §8.3,
+  adapted to the scalar `Bc=32`, `Clamp=0` byte grid (K/V column `c` at byte
+  `16*c`), `KV=100`, `split_kv=100`:
+  - `kv100` (K columns 100..127 marker score 30, V=1) → **1.0** `0x3f800000`;
+  - `kv100z` (same in-bounds bytes, marker region zeroed) → **1.060546875**
+    `0x3f87c000`; both match the 128-column padded-tile prediction and the
+    f16-output grid.
+  - Controls: `kv96` and `kv96z` (multiple of `Bc`, marker rows 96..127 must not be
+    read) both **1.0810546875**; `kv128`/`kv128z` both **1.060546875**;
+    `kv100split32` (`split_kv=32` → `end_j=1`, tile 0 only) **1.228515625**.
+  This confirms deterministic past-KV reads on RADV. The cm2 twin could not be run
+  on 780M (gaps below).
+- **B5 is driver-dependent UB, not reproduced as a wedge on RADV.** A malformed
+  scalar push with `neq2=1` and `nek2=2` (`rk2=0`, then `iq2/rk2 = 0/0`) returns
+  `VK_SUCCESS` on both Mesa 23.2.1 and 25.2.8, with deterministic output
+  **0.125** (`0x3e000000`); `nek3=2` also 0.125; `nev2=2` and `nev3=2` both
+  **0.028564453125** (`0x3cea0000`). No device loss (the NVIDIA 620.73.04
+  `VK_ERROR_DEVICE_LOST` from §8.11 is vendor-specific). The shader still has no
+  guard; B5's hardening remains valid.
+- **Clean scalar campaigns on 780M:** Q8_0 K/V fixtures 15/15 bit-identical to the
+  F16 baseline over the full 8192-byte dump (`canon,row2,frac,neg,vmult` ×
+  `k8v16,k16v8,k8v8`); three shape-push fixtures (`n5`, `kv31`, `kv33`) also
+  bit-identical Q8 vs F16; 300-repeat dispatch `FLAKY=0`; default canary
+  (`CANARY_FROM=8192`) `CANARY_DIRTY_BEYOND=0`. (The `n5` fixture patches N/ne1
+  only; it is not a full shape model.)
+
+**What was not fully modeled on this hardware:**
+1. **cm2 / FA_COOPMAT2 is unreachable.** Host Mesa 25.2.8 exposes
+   `VK_KHR_cooperative_matrix` (and `cooperativeMatrix=true`), but not
+   `VK_NV_cooperative_matrix2`, `VK_NV_tensor_addressing`, or
+   `VK_EXT_cooperative_matrix_maintenance1`; container Mesa 23.2.1 lacks even
+   KHR cooperative-matrix. The emitted `flash_attn_f32_f16_cm2.spv` requires
+   `CooperativeMatrixTensorAddressingNV` / `OpTensorLayout*NV` / BDA; handing it
+   to RADV crashes inside the probe/driver (exit 139) and is not a production path
+   because ggml gates `coopmat2` on the NV extensions. Thus cm2 numerics
+   (f16 O accumulator, 41-site bridge), cm2 B4 twins, Q8 decode, batch/split0 and
+   cm2 `nek2` UB remain unverifiable on 780M.
+2. **The real AMD production FA path is cm1 (KHR cooperative matrix), not scalar.**
+   On RDNA3/UMA, ggml selects `FA_COOPMAT1` and (for prefill `N>=64`) its flip
+   variant; the scalar shader is the small-N/fallback path. A smoke run of
+   `flash_attn_f32_f16_cm1.spv` on Mesa 25.2.8 creates a pipeline and dispatches,
+   but with ad-hoc scalar/cm2-derived fixtures/specs it produced untrusted output
+   (clamped `-65504` or `1.0`), and there is no cm1 addressing/numerics model or
+   fixture set in the repo. This is the largest unmodeled surface on 780M.
+3. **Scalar coverage is still the canonical fixture model:** HSK=HSV=64, Bc=32,
+   Br=4, row_split=1, SHMEM_STAGING=0, small N/KV (plus custom B4/B5 pushes).
+   Not exercised on 780M: production KV=1024 multi-tile rescale, scalar batch/GQA,
+   causal/sparse/bias/ALiBi/softcap/sink paths (`Flags`/`BiasBins`/`GQA_TOK`),
+   `f16acc`/`bf16`/`f32` variants, real quant types beyond synthetic Q8_0,
+   non-64 HSK/HSV tails, split-K reduce shader, or end-to-end llama.cpp dispatch.
+4. **B2 root cause still open:** the model labels the three rows "RTZ at Lfrcp
+   f16 convert"; we have not distinguished an RTZ conversion from a
+   rounding/approximation difference in the f32 division path (the value sits
+   ~0.076 f16-ULP above the midpoint). No NIR/ACO dump or Lf sweep yet.
+5. **B5 UB result is not modeled:** RADV's deterministic malformed-push outputs are
+   observations, not a spec guarantee; the scalar model only models valid
+   `rk2 >= 1` pushes.
+
+**Next steps: modeling + bug finding on 780M:**
+1. **Build the cm1 model/campaign (highest value).** Compile the pinned
+   `flash_attn_f32_f16_cm1` and `flash_attn_f32_f16_flip_cm1` variants; write a
+   `cm1_model.py` + fixtures for UMA RDNA3 tuning (`row_split=4`, subgroup 32,
+   non-flip `Br=16/32, Bc=64`, flip `Br=64, Bc=32`, `D_split=8`) and validate
+   addressing/numerics (including coop-matrix reduction impl-dependence) on
+   Mesa 25.2.8. Then run B4/B5/Q8/tails/canary/batch campaigns on cm1 — this is
+   the path that actually runs on the 780M.
+2. **Root-cause B2** with an `Lf` sweep around f16 half-way points on 780M
+   (Mesa 23.2.1 vs 25.2.8) and disassembly of the normalization `OpFDiv` +
+   `OpFConvert` sequence (check whether the reciprocal itself is approximated).
+3. **Extend scalar fixtures** to GQA/batch/mask/bias/tails and a production-shape
+   KV=1024 rescale, and wire an actual ggml/llama.cpp Vulkan smoke test on the
+   780M to catch dispatch/validation gaps outside the standalone probe.
+4. **Harden and regression-test:** add B4/B5 unit/regression coverage to the kit
+   (currently only `test6` covers B1–B3; B4/B5 live only in this campaign), and
+   keep the `Clamp`/`max(1u, ...)` fixes in mind for all paths; validate the
+   malformed-push guard does not rely on vendor-specific divide behavior.

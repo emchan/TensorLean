@@ -109,7 +109,14 @@ A1/2/3/5 [SKIPPED] no CUDA device (CUDA/Triton kernels cannot run on AMD here)
 ```
 
 `test6` was extended to detect AMD/RADV devices (using the full device name, since
-older Mesa reports `AMD Unknown (RADV GFX1103_R1)`).
+older Mesa reports `AMD Unknown (RADV GFX1103_R1)`). Follow-on live scalar probes
+(not part of `run_all.sh`): **B4 reproduced** on the scalar path (KV=100 twins 1.0 vs
+1.060546875; KV=96/128 controls equal); **B5 malformed-push divide-by-zero did not
+wedge RADV** (deterministic output instead, same on Mesa 23.2.1 and 25.2.8);
+Q8_0/shape/async/canary clean. The cm2 path is not runnable on RADV (NV
+cooperative-matrix2/tensor extensions absent); the AMD-native cm1 path is still
+unmodeled. Details: `../FINDINGS.md` §8.12; reproducer:
+`../run_amd_radv_followup_in_podman.sh`.
 
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with

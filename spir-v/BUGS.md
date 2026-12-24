@@ -113,13 +113,14 @@ round-trip ≤ scale/2.
   `negv21`, `disc1`-`disc4`, `ndisc1`-`ndisc3`) is regenerable from tracked code via
   `live/mkfixtures.py` (rows added 2026-12-24; the originals were untracked
   ad-hoc files under the gitignored `fixtures/shapes/`) — root cause open
-  (see `BACKLOG.md` §A).
+  (see `BACKLOG.md` §A). Re-confirmed bit-identically on 780M/RADV with both
+  Mesa 23.2.1 and 25.2.8 (`FINDINGS.md` §8.12).
 
 ### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
   ggml push uses `split_kv = 1`; not a production bug, a silent-corruption trap.
 
-### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths)**
+### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths; AMD 780M scalar)**
 - The KV column loop rounds up to a whole `Bc` tile (`end_j = CEIL_DIV(min(KV,
   split_kv), Bc)`), so with `KV_bounds_check` off (the audited instances) the shader
   reads **K/V rows beyond the logical KV tensor**. Twin fixtures `kv100`/`kv100z`
@@ -131,14 +132,27 @@ round-trip ≤ scale/2.
 - **code** ✅ loop-bound derivation from spvasm + ggml source · **repro** ✅ twin
   fixtures + bit-exact model · **independent**: none (ours to file).
   Evidence: `FINDINGS.md` §8.3, `live/out/cm2__kv100{,z}.bin`.
+- **AMD 780M (RADV) scalar check (2026-12-24)**: same twin construction with
+  `Bc=32`, `Clamp=0`, `KV=100`, `split_kv=100` gives **1.0** (K[100..127]=30
+  marker) vs **1.060546875** (zeroed twin); KV=96 and KV=128 controls agree
+  twin-to-twin, and `split_kv=32` sees only tile 0 (1.228515625). The cm2 path
+  is not runnable on RADV (NV cooperative-matrix2/tensor extensions absent), so
+  only the scalar path was confirmed there. Evidence: `FINDINGS.md` §8.12,
+  `spir-v/run_amd_radv_followup_in_podman.sh`.
 
-### B5. `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060)**
+### B5. `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060); UB not reproduced on AMD RADV 780M**
 - A push with `nek2 > neq2` drives `rk2 = neq2 / nek2` to **0**, so the subsequent
   `iq2 / rk2` is division-by-zero UB → the device is lost, reproducibly (evidence
   `live/out/div0_ub.log`). Production is safe only because ggml guarantees K-heads ≤
   Q-heads — the shader itself has no guard.
 - **code** ✅ · **repro** ✅ device-lost log · **independent**: none (ours to file).
   Evidence: `FINDINGS.md` §8.11.
+- **AMD 780M (RADV) cross-check (2026-12-24)**: malformed scalar pushes
+  (`neq2=1`, `nek2/nek3/nev2/nev3=2`) do **not** lose the device; both Mesa
+  23.2.1 and 25.2.8 return `VK_SUCCESS` and deterministic outputs
+  (`0.125` for nek2/nek3, `0.028564453125` for nev2/nev3). The divide is still
+  UB without a guard, but the wedge is driver-specific, not universal.
+  Evidence: `FINDINGS.md` §8.12, `spir-v/run_amd_radv_followup_in_podman.sh`.
 
 ### Clean campaigns (no bug)
 Async ordering (300 re-dispatches ×2 GPUs, `FLAKY=0`); OOB canary clean + `global_row < N`
@@ -406,6 +420,20 @@ RNE `0.1040649414` for B2, and split0 all-zero. `test4_xformers_unbind.py` also 
 **3/3 REPRODUCED** (CPU-only). A1/A2/A3/A5 were `[SKIPPED] no CUDA device` — the
 SageAttention Triton kernels are CUDA/NVIDIA-only and are not executable on the 780M
 in this container.
+
+**AMD follow-up — live scalar probes (2026-12-24).** Same host/container, plus
+host-Mesa-25.2.8 runs via mounted ICD/libs: **B4 reproduced on the scalar path**
+(KV=100 twins 1.0 vs 1.060546875, KV=96/128 controls equal, split_kv=32 control
+1.228515625); **B5 did not wedge RADV** (malformed pushes returned `VK_SUCCESS`
+with deterministic values; UB guard still warranted); 22-row B2 sweep is identical
+across Mesa 23.2.1 and 25.2.8 (19/22 RNE, 14/22 RTZ); Q8_0 scalar decode 15/15
+bit-identical to F16 plus three shape pushes; 300-repeat async `FLAKY=0` and
+default canary clean. Reproduce with `spir-v/run_amd_radv_followup_in_podman.sh`.
+**Not covered on 780M:** the cm2/coopmat2 path is unreachable (RADV has only
+`VK_KHR_cooperative_matrix`, not the NV cooperative-matrix2/tensor extensions the
+emitted cm2 SPIR-V requires); the real AMD production path is cm1 (KHR
+cooperative-matrix), which has no fixture/numerics model yet. Details and next
+steps: `FINDINGS.md` §8.12.
 
 Commands (from repo root; full matrix + gotchas in the kit README):
 

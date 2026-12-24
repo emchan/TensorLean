@@ -36,6 +36,16 @@ exploration/audit dimension and cross-links.
       Ldiag).
 - [x] scalar campaigns: numeric (19/22 RNE model), async `FLAKY=0`, shapes, Q8_0 30/30 bit-exact
       (FINDINGS.md).
+- [x] AMD Radeon 780M (RADV) follow-up (2026-12-24): scalar B1-B4 reproduced (B4 twins
+      1.0 vs 1.060546875), B5 UB did not wedge RADV (deterministic 0.125 / 0.028564453125),
+      22-row B2 sweep identical on Mesa 23.2.1 + 25.2.8, Q8_0/shape/async/canary clean
+      (`FINDINGS.md` §8.12, `run_amd_radv_followup_in_podman.sh`).
+- [ ] cm1 (KHR cooperative-matrix) campaign on RADV 780M — the actual AMD production FA path.
+      cm2 is unreachable (NV cooperative-matrix2/tensor extensions absent); build
+      `cm1_model.py` + UMA-RDNA3 fixtures/specs for non-flip and flip variants and run on
+      Mesa 25.2.8 (container image is Mesa 23.2.1 unless host ICD/libs are mounted).
+- [ ] B2 root cause on RADV: `Lf` sweep around f16 midpoints + ACO disassembly of the
+      normalization `OpFDiv`/`OpFConvert` (see §8.12 gaps).
 - [ ] Re-run quant/shape campaigns after any cm2 fixture work extends `mkfixtures.py`.
 - [ ] Re-test cm2 with probe `robustBufferAccess` OFF to expose true OOB (device reports
       `cooperativeMatrixRobustBufferAccess=false`).
@@ -109,10 +119,11 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
 - [ ] **FlashInfer** (mlc-ai): build + API-level differential tests (batch/paged/varlen).
 
 ### Tier 4 — hardest: no device, closed parts, or heavy vendor toolchains
-- [ ] **AMD stack — AOTriton / CK Tile / aiter / FlyDSL / hipFlashAttention**: NO AMD GPU on this
-      host → source + CI-artifact review only (cross-check known-issue lead pytorch#200999:
-      gfx1100, head_dim>256, efficient backend, silent wrong results, open Oct 2026).
-      Zero execution = hardest.
+- [ ] **AMD stack — AOTriton / CK Tile / aiter / FlyDSL / hipFlashAttention**: an AMD Radeon
+      780M is available via RADV/Vulkan podman tests (see §B), but these frameworks need
+      ROCm/HIP toolchains not established here → primarily source + CI-artifact review
+      (cross-check known-issue lead pytorch#200999: gfx1100, head_dim>256, efficient backend,
+      silent wrong results, open Oct 2026). ggml Vulkan cm1 on 780M is the runnable AMD slice.
 - [ ] **NVIDIA Transformer Engine + TensorRT-LLM XQA/paged MHA**: heavy TRT toolchains, partly
       closed; docs + selective API tests only.
 - [ ] **Intel oneDNN-IPEX / torch-xpu SDPA**: UHD630 (Gen9) not a torch-xpu target → review-only
