@@ -3,8 +3,8 @@
 
 Runs the emitted flash_attn.spv through the standalone Vulkan probe against
 generated fixtures and asserts the three ggml-side findings, on EVERY Vulkan
-device found (Intel UHD 630 = the required Intel test; RTX 3060 if its ICD is
-visible in the container):
+device found (Intel UHD 630, RTX 3060 if its ICD is visible in the container,
+and AMD/RADV GPUs such as the Radeon 780M):
 
   B1  f16-grid: every nonzero O cell lies on the f16 grid although binding 5
       is declared `float` (Of is f16vec4 + FLOAT_TYPE(Lfrcp) cast) -> the
@@ -14,7 +14,8 @@ visible in the container):
       (and the same instruction provably rounds RNE elsewhere).
   B3  split_kv=0 -> silent all-zero O (KV loop never executes).
 
-No CUDA needed: requires a Vulkan ICD (mesa/iris for Intel) + /dev/dri.
+No CUDA needed: requires a Vulkan ICD (mesa/iris for Intel, mesa/radv for AMD,
+NVIDIA proprietary for RTX) + /dev/dri.
 Markers: [REPRODUCED] / [NOT OBSERVED] / [SKIPPED] per device.
 """
 import pathlib
@@ -69,8 +70,11 @@ def main() -> int:
                     devnames.append("Intel")
                 elif "RTX" in n or "NVIDIA" in n:
                     devnames.append("RTX")
+                elif "AMD" in n or "Radeon" in n or "RADV" in n:
+                    # use the full name: older Mesa reports "AMD Unknown (RADV GFX1103_R1)"
+                    devnames.append(n)
     if not devnames:
-        devnames = ["Intel", "RTX"]  # probe itself will fail per-device; handled below
+        devnames = ["Intel", "RTX", "AMD", "Radeon"]  # probe itself will fail per-device; handled below
 
     sys.path.insert(0, str(KIT))
     import shader_model as sm
@@ -130,7 +134,7 @@ def main() -> int:
                   f"split0 all-zero={allzero}, canon control nonzero={control}")
 
     if not tested_any:
-        print("[SKIPPED] no usable Vulkan device (mount /dev/dri for the Intel test)")
+        print("[SKIPPED] no usable Vulkan device (mount /dev/dri for the Vulkan test)")
     print(f"-> B-tier (ggml Vulkan): {reproduced} findings reproduced"
           + (f" on {', '.join(dict.fromkeys(devnames))}" if tested_any else ""))
     shutil.rmtree(tmp, ignore_errors=True)

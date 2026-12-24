@@ -37,7 +37,7 @@ podman run --rm --shm-size=2g \
 `-lcuda` link step needs. `run_all.sh` runs `ldconfig` first so
 `find_library("cuda")` resolves.)
 
-## Run — Intel-only (Vulkan + CPU; no NVIDIA devices needed)
+## Run — Vulkan + CPU only (Intel/AMD; no NVIDIA devices needed)
 
 ```bash
 podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
@@ -52,13 +52,13 @@ podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
 | `test3_sage_varlen_mask.py` | A3 | varlen causal missing `qo_len==kv_len` guard | NVIDIA | control assert fires; varlen `[REPRODUCED]` (silent top-left) |
 | `test4_xformers_unbind.py` | A4 (xformers#1417) | `unbind(dim=-1)` negative-dim strides | **CPU only** (vendored audited files) | up to 3× `[REPRODUCED]` |
 | `test5_sage_quant_scale.py` | A5 (Sage#423) | quant `tl.load` without `other=` + missing epsilon | NVIDIA | `[REPRODUCED]` zero-scale; tail-lane observation honest |
-| `test6_ggml_vulkan.py` | B1/B2/B3 | ggml f16-store, `Lfrcp` rounding anomaly, `split_kv=0` zeros | **Vulkan: Intel (required) + RTX (if ICD visible)** | 3× `[REPRODUCED]` per device |
+| `test6_ggml_vulkan.py` | B1/B2/B3 | ggml f16-store, `Lfrcp` rounding anomaly, `split_kv=0` zeros | **Vulkan: Intel or AMD/RADV (Radeon 780M verified) + RTX (if ICD visible)** | 3× `[REPRODUCED]` per device |
 
 **Platform honesty**: SageAttention's kernels are CUDA/Triton (NVIDIA-only) — there is
-no Intel execution path to test (not a gap; a platform limit). The Intel GPU is covered
-by `test6` (the ggml Vulkan findings, on the UHD 630 via mesa/iris), and `test4` is
-CPU. `test6` also re-runs on the RTX when its Vulkan ICD is visible (mount the host
-`/usr/share/vulkan/icd.d` for that).
+no Intel/AMD execution path to test (not a gap; a platform limit). The Intel and AMD
+GPUs are covered by `test6` (the ggml Vulkan findings, on the UHD 630 via mesa/iris
+and the Radeon 780M via mesa/radv), and `test4` is CPU. `test6` also re-runs on the RTX
+when its Vulkan ICD is visible (mount the host `/usr/share/vulkan/icd.d` for that).
 
 ## Pins (exact reproduction)
 
@@ -92,6 +92,24 @@ B1-3 3/3 on Intel UHD 630 in-container (host: also 3/3 on RTX)
 
 Environment: RTX 3060 + Intel UHD 630, driver 620.73.04, torch 2.7.1 (image),
 SageAttention `eed55af`, xformers `a294494` (vendored). Bug register: `../BUGS.md`.
+
+## Follow-up — AMD Radeon 780M (2026-12-24)
+
+Verified in-container on a host whose only GPU is an integrated AMD Radeon 780M
+(Phoenix3, PCI `1002:1900`, `/dev/dri/renderD128`), using
+`podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced`. Host Mesa 25.2.8
+reports `AMD Radeon 780M Graphics (RADV PHOENIX)`; the image's Mesa 23.2.1 reports
+`AMD Unknown (RADV GFX1103_R1)`.
+
+```
+B1-3 3/3 REPRODUCED on AMD 780M (RADV): f16 grid · RTZ-like 0.1039428711 != RNE
+     0.1040649414 · split0 all-zero
+A4   3/3 REPRODUCED (CPU-only, same as reference run)
+A1/2/3/5 [SKIPPED] no CUDA device (CUDA/Triton kernels cannot run on AMD here)
+```
+
+`test6` was extended to detect AMD/RADV devices (using the full device name, since
+older Mesa reports `AMD Unknown (RADV GFX1103_R1)`).
 
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with
