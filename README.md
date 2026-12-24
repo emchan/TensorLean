@@ -29,9 +29,22 @@ lake -d lean exe cache get
 python3 proofs/tools/verify.py --build
 ```
 
+## Verified Kernels and Libraries
+
+In our [paper](https://arxiv.org/abs/2612.05654), TensorLean evaluated all 143 kernels (2,078 instances) across five production GPU kernel libraries, proving 1,180 instances correct and finding 66 unique bugs across 888 instances. Exported Lean 4 certificates are in [`TensorLean.proof`](https://github.com/TensorLean/TensorLean.proof).
+
+| Library | Kernels | Instances | Proved Correct | Buggy Instances | Unique Bugs |
+|---|---:|---:|---:|---:|---:|
+| [FlashAttention‑4](https://github.com/Dao-AILab/flash-attention) | 23 | 24 | 11 | 13 | 10 |
+| [FlashAttention‑3](https://github.com/Dao-AILab/flash-attention) | 6 | 131 | 36 | 95 | 14 |
+| [FlashAttention‑2](https://github.com/Dao-AILab/flash-attention) | 6 | 91 | 20 | 71 | 19 |
+| [DeepSeek DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) | 20 | 70 | 40 | 20 | 8 |
+| [LinkedIn Liger Kernel](https://github.com/linkedin/Liger-Kernel) | 88 | 1,762 | 1,073 | 689 | 15 |
+| Total | 143 | 2,078 | 1,180 | 888 | 66 |
+
 ## Correctness Bugs Found by TensorLean
 
-With TensorLean, we evaluated 2,078 open-source kernel instances across all 143 kernels of FlashAttention-2, -3, and -4, DeepSeek DeepGEMM, and LinkedIn Liger Kernel, proving 1,180 of them correct and finding 66 correctness bugs (in 888 instances), plus 6 additional bugs in Triton, TileLang, and TileOPs. Here, we share all 72 correctness bugs of various types found by TensorLean across these production kernel libraries and compilers. All have been reported to developers.
+Below, we share 78 correctness bugs found by TensorLean across FlashAttention-2/-3/-4, DeepGEMM, FlashInfer, Liger Kernel, Triton, TileLang, and TileOPs. All have been reported to developers.
 
 | Library | Issue / PR | Bug Type | Bug Description |
 |---|---|---|---|
@@ -86,6 +99,12 @@ With TensorLean, we evaluated 2,078 open-source kernel instances across all 143 
 |  | [#528](https://github.com/deepseek-ai/DeepGEMM/issues/528) | Data race | Latent data race in SM100 MQA logits: zero-split tasks issue `tcgen05.cp` without `tcgen05.commit` |
 |  | [#530](https://github.com/deepseek-ai/DeepGEMM/issues/530) | Memory access error | SM90 `fp8_fp4_paged_mqa_logits` and metadata kernels read out of bounds when all `context_lens == 0` |
 |  | [#532](https://github.com/deepseek-ai/DeepGEMM/pull/532) | Numerical bug, Memory access error, Data race | 32-bit unsigned index overflow on `sqr_sum` in SM90/SM100 `tf32_hc_prenorm_gemm` when `num_splits * m > 2^32` |
+|  | [#595](https://github.com/deepseek-ai/DeepGEMM/pull/595) | Data race | Latent cross-CTA WAR race on SM100 MegaMoE L1/L2 ring-buffer reuse: missing release and `fence.proxy.async.global` |
+| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | [#11239](https://github.com/flashinfer-ai/flashinfer/issues/11239) | Incorrect algorithm implementation | SM100 Mamba `selective_state_update` ignores `dst_state_batch_indices` and `num_accepted_tokens` at batch size >= 32 under `algorithm="auto"` |
+|  | [#11240](https://github.com/flashinfer-ai/flashinfer/issues/11240) | Memory access error | CUTLASS MLA `run()` uses width as row stride for sliced `page_table` views, returning wrong results |
+|  | [#11241](https://github.com/flashinfer-ai/flashinfer/issues/11241) | Numerical bug | SM100 `group_gemm_fp8_nt_groupwise` with 128-row scales applies the wrong scale block when a group starts inside a 128-row block |
+|  | [#11242](https://github.com/flashinfer-ai/flashinfer/issues/11242) | Memory access error | Fused DiT LayerNorm ignores the 3D batch stride of sliced `gate` views, reading gate rows from the wrong batch |
+|  | [#11243](https://github.com/flashinfer-ai/flashinfer/issues/11243) | Memory access error | `concat_mla_k` shifts head stride by `>> 2` without checking alignment, producing wrong rows when `k_nope.stride(1)` is not a multiple of 4 |
 | [Triton](https://github.com/triton-lang/triton) | [#12226](https://github.com/triton-lang/triton/pull/12226) | Numerical bug | FP16 underflow and overflow of E8M0 scales in `_upcast_from_mxfp` |
 | [TileLang](https://github.com/tile-ai/tilelang) | [#2699](https://github.com/tile-ai/tilelang/issues/2699) / [#2700](https://github.com/tile-ai/tilelang/pull/2700) | Data race, Miscompilation | `ThreadSync` missed `st.bulk`, causing a data race and wrong result in `chunk_intra_token_parallel` kernel on Blackwell (`sm_120`) |
 |  | [#2703](https://github.com/tile-ai/tilelang/issues/2703) | Data race, Miscompilation | `ThreadSync` missed `st.bulk`, causing a data race and wrong result in `deepseek_nsa_mean_pooling_fwd` kernel from `TileOPs` on Blackwell (`sm_120`) |
