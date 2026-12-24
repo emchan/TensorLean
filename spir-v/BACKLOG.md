@@ -58,11 +58,32 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
 - [ ] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU): masks, causal, GQA,
       tails — establishes the oracle for Tier 2 black-box tests.
 
-### Tier 2 — RTX-runnable with wheels (current audit agent has4–6)
-- [~] **SageAttention CUDA kernels** (int8 TC runs on SM86; FP8/SM89+ paths = review-only here).
-- [~] **PyTorch memory-efficient attention** (`EFFICIENT_ATTENTION`, xformers CUTLASS lineage +
-      cutlass FMHA in `aten/src/attention/`).
-- [~] **xFormers** `memory_efficient_attention` + flash/cutlass kernels.
+### Tier 2 — RTX-runnable with wheels
+- [x] **SageAttention** (audit 2026-12-24, report `/home/opencode/attn-audit/FINDINGS.md`) —
+      **3 confirmed bugs**: (H) fully-masked rows attend to all keys — mask uses `-1e6` instead
+      of `-inf`, cancels in softmax (`attn_qk_int8_per_block.py:49,53`, upstream Sage#419,
+      regressed); (H) causal Triton OOB `k_scale` load for `seqlen % 128 ∈ [1,64]` incl. S=64 —
+      UB + intermittent all-NaN tiles (`attn_qk_int8_per_block_causal.py:31,40`, Sage#418);
+      (M-H) varlen/CUDA causal missing `qo_len==kv_len` assert → silently wrong top-left mask
+      on decode shapes; plus (M) undefined masked lanes read into `tl.max` by per-block quant
+      (`quant_per_block.py:39,42`, Sage#423). Checked clean: causal equal-length math, GQA
+      strides, online-softmax overflow, quant round-trip.
+- [x] **PyTorch memory-efficient attention** (same audit) — checked clean at HEAD: int64-offset
+      fix present, causal-variant enum mapping, bias materialization, flash non-square-causal
+      guard, CK top-left + all-false-mask fixes all verified present. (Path note: the cutlass
+      FMHA code lives under `mem_eff_attention/`, not `aten/src/attention/`, at main.)
+- [x] **xFormers** (same audit) — **1 confirmed bug**: `unbind(dim=-1)` lacks negative-dim
+      normalization → `as_strided` with scrambled strides, wrong results
+      (`xformers/ops/unbind.py:21,66`, upstream xformers#1417; MSLK's copy is fixed but
+      xformers still ships its own stale local copy). Also: **packaging trap** — xformers main
+      moved kernels to `meta-pytorch/MSLK`; PyPI `mslk` is an empty placeholder, so plain
+      `pip install xformers` gets non-functional attention.
+- [ ] Follow-ups from the audit: (a) file upstream issues for the *unreported* findings
+      (smooth_v mean diluted by ceil-16 padding — up to 47% bias at kv=17, `fused.cu:334,380`;
+      sm89 missing LSE tile-guard that sm80/sm90 have; zero-scale missing epsilon; MSLK split-k
+      int32 page-idx multiply) — needs a maintainer-account go-ahead; (b) vendor the Tier-0
+      harness + the3 NumPy repros from `/home/opencode/attn-audit/` into this repo once a home
+      is chosen.
 - [ ] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
       harness (math vs flash vs cudnn vs efficient — disagreement = bug signal); cuDNN is
       black-box but API-level (paged KV, THD, sliding-window, sinks; docs note SM10x NaN caveat

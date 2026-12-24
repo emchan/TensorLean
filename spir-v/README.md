@@ -46,9 +46,12 @@ Bugs found so far (evidence: `FINDINGS.md`):
   coverage of **all 41 emitted sites**; build green (`SPIRVFA_BUILD_OK`).
 - **Live campaigns** (both GPUs): bit-faithful Python device model reproduces 19/22 rows
   bit-exactly under RNE; async/shape/Q8 campaigns above.
-- **In flight (background agents)**: (1) full RTX 3060 modeling — SIMT + tensor cores — and
-  device bug hunt (cm2 tensor-path smoke test first); (2) audit of PyTorch mem-efficient,
-  xFormers, SageAttention for bugs.
+- **Background agents**: (1) *in flight* — full RTX 3060 modeling (SIMT + tensor cores) +
+  device bug hunt (cm2 tensor-path smoke test first); (2) *complete* — audit of PyTorch
+  mem-efficient, xFormers, SageAttention → **5 confirmed bugs** (Sage masked-row mask bug,
+  Sage causal OOB `k_scale` load, Sage decode-shape mask assert, xFormers `unbind` strides,
+  Sage undefined-lane quant reads; report at `/home/opencode/attn-audit/FINDINGS.md`) — first
+  results of the BACKLOG §C attention-implementation sweep.
 - **Task A** (`verify/`): repo proof build in Podman, rerun-until-exitcode-0 gate (64G swap +
   zswap + `LEAN_SLOTS=4` now in place).
 - Full state: `PROGRESS.md` · Queue: `BACKLOG.md` · Evidence: `FINDINGS.md`.
