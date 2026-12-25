@@ -6,10 +6,14 @@ exploration/audit dimension and cross-links.
 
 ## A. Proof backlog (Task B — see PROGRESS.md §6 + Definition-of-done)
 
-- [ ] Root-cause the `[0,-2]` `Lfrcp` rounding anomaly (FINDINGS; narrowed 2026-12-24: Q8 dequant
-      multiply rounds RNE on both drivers → anomaly specific to `f32(1/Lf) → OpFConvert %half`
-      site). Next: Lf sweep to map which positions round which way; validation-layer trace;
-      SPIR-V interpreter single-step.
+- [x] Root-cause the `[0,-2]` `Lfrcp` rounding anomaly on RADV (2026-12-24,
+      `FINDINGS.md` §8.13): **not** an RTZ conversion — the f16 convert is RNE and
+      the f32 reciprocal `1/Lf` is computed at ~2^-13 relative precision (approximate
+      reciprocal). 33-fixture sweep: sharp threshold at rel ≈ 2^-13 (gap
+      `[1.187e-4, 1.501e-4]` contains `2^-13 = 1.2207e-4`), bit-identical on Mesa
+      23.2.1 + 25.2.8; `spir-v/run_amd_radv_b2_sweep_in_podman.sh`. Open residue:
+      confirm the same threshold on Intel Mesa / NVIDIA (no such GPU on this host) and
+      optionally dump the ACO lowering of the division site.
 - [ ] Scalar path full properties: bounds/index safety, shared-memory DRF/barrier ordering,
       termination, functional equivalence to `SpecFA` (online-softmax invariant), numeric tolerance
       (PROGRESS §6 item 611).
@@ -40,17 +44,22 @@ exploration/audit dimension and cross-links.
       1.0 vs 1.060546875), B5 UB did not wedge RADV (deterministic 0.125 / 0.028564453125),
       22-row B2 sweep identical on Mesa 23.2.1 + 25.2.8, Q8_0/shape/async/canary clean
       (`FINDINGS.md` §8.12, `run_amd_radv_followup_in_podman.sh`).
-- [ ] cm1 (KHR cooperative-matrix) campaign on RADV 780M — the actual AMD production FA path.
-      **Prep done (2026-12-24):** the `working`-branch probe (`7b07440`: KHR coopmat +
-      `VK_EXT_subgroup_size_control` + `--required-subgroup`) builds clean and was smoke-verified
-      on the RTX 3060 — extensions enabled, `cooperativeMatrix=1 subgroupSizeControl=1` reported,
-      canon row bit-identical to the recorded result (`0.371337891`/`0x3ebe2000`). Blocked on the
-      user's 780M hardware (no AMD GPU on this host).
-      cm2 is unreachable (NV cooperative-matrix2/tensor extensions absent); build
+- [~] cm1 (KHR cooperative-matrix) campaign on RADV 780M — the actual AMD production FA path.
+      **Prep verified (2026-12-24, RTX-3060 host):** the `working`-branch probe (`7b07440`:
+      KHR coopmat + `VK_EXT_subgroup_size_control` + `--required-subgroup`) builds clean and
+      was smoke-verified on the RTX 3060 — extensions enabled, `cooperativeMatrix=1
+      subgroupSizeControl=1` reported, canon row bit-identical to the recorded result
+      (`0.371337891`/`0x3ebe2000`).
+      **Partial on 780M (2026-12-24, §8.13):** real-ggml matrix ran cm1 flip + non-flip +
+      scalar paths 66/66 PASS on 780M (pipeline names + RADV VGPR/SGPR/LDS stats recorded).
+      Still open: bit-exact `cm1_model.py` + UMA-RDNA3 fixtures (coop-matrix reduction order,
+      LDS staging) and B4/B5/Q8/tails campaigns against the cm1 SPIR-V directly.
+      cm2 is unreachable on RADV (NV cooperative-matrix2/tensor extensions absent); build
       `cm1_model.py` + UMA-RDNA3 fixtures/specs for non-flip and flip variants and run on
       Mesa 25.2.8 (container image is Mesa 23.2.1 unless host ICD/libs are mounted).
-- [ ] B2 root cause on RADV: `Lf` sweep around f16 midpoints + ACO disassembly of the
-      normalization `OpFDiv`/`OpFConvert` (see §8.12 gaps).
+- [x] B2 root cause on RADV (2026-12-24): `Lf`/midpoint sweep done — ~2^-13 approximate
+      reciprocal + RNE conversion (§8.13, `run_amd_radv_b2_sweep_in_podman.sh`); ACO
+      disassembly of the division site remains optional confirmation.
 - [ ] Re-run quant/shape campaigns after any cm2 fixture work extends `mkfixtures.py`.
 - [ ] Re-test cm2 with probe `robustBufferAccess` OFF to expose true OOB (device reports
       `cooperativeMatrixRobustBufferAccess=false`).

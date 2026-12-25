@@ -948,3 +948,89 @@ not runnable on RADV (see gaps). Reproducer:
    (currently only `test6` covers B1–B3; B4/B5 live only in this campaign), and
    keep the `Clamp`/`max(1u, ...)` fixes in mind for all paths; validate the
    malformed-push guard does not rely on vendor-specific divide behavior.
+
+### 8.13 780M GPU-idle clean campaign — B2 root cause characterized, B4/B5 kit regression, real-ggml cm1 matrix (2026-12-24)
+
+All runs in this section were done with the GPU idle (the concurrent `cli-ai`
+PyTorch tunable-op benchmark that caused transient `ErrorDeviceLost` /
+`matrix cores: none` observations was finished; load average 0.01). No device
+loss occurred in any run below.
+
+**1. B2 root cause on RADV: the f16 conversion is RNE; the f32 reciprocal
+`1/Lf` itself is computed at ~2^-13 relative precision (approximate
+reciprocal), underestimating.**
+- Method (`spir-v/run_amd_radv_b2_sweep_in_podman.sh`, `MESA=23|25`): 33
+  fixtures isolating `Lfrcp` — scores `[0,-d]`, values `[8,0]` so
+  `Of = Pf0*8 = 1.0` exactly and the stored output **is** `Lfrcp` — enumerating
+  every f16 `d` whose exact `f32(1/L)` lands above an f16 midpoint (RNE vs
+  truncation disagree), with `L = 31*Pf0 + f16(exp2f32(-d-C))` (31 zero-score
+  slots = 30 past-KV + token 0). `rel = (r-mid)/mid` measures the distance of
+  the exact reciprocal from the midpoint.
+- Result, **bit-identical on Mesa 23.2.1 and 25.2.8**: every row with
+  `rel >= 1.50e-4` matches the RNE model (9/33); every row with
+  `rel <= 1.19e-4` matches the truncation model (24/33). One sharp threshold,
+  no intermediate behavior, no rows matching neither.
+- `2^-13 = 1.2207e-4` falls exactly inside the empirical gap
+  `[1.187e-4, 1.501e-4]`.
+- Interpretation: RADV lowers `1.0/Lf` to an approximate reciprocal with ~13
+  bits of precision (systematically low), then converts to f16 with correct RNE.
+  The "RTZ-like" rows are precisely those whose exact reciprocal sits within
+  2^-13 relative of an f16 midpoint: after the perturbation it lands below the
+  midpoint and rounds down, masquerading as truncation. This also explains the
+  original 22-row sweep (§8.12): `neg`/`negswap`/`negv21` are all `[0,-2]`
+  (`rel = 7.25e-5 < 2^-13`) and every RNE row is above threshold. A true RTZ
+  conversion is ruled out (it would predict RTZ on all 33 rows).
+- Unverified here: whether Intel Mesa and NVIDIA show the same 2^-13 threshold
+  (no such GPU on this machine); the original B2 rows are consistent with it.
+  ACO disassembly of the division site remains optional confirmation.
+
+**2. B4/B5 kit regression: `bugs-reproduced/test7_ggml_vulkan_scalar.py`
+(new, wired into `run_all.sh`).**
+- B4 **REPRODUCED** on 780M, identical on Mesa 23.2.1 (in-container) and
+  25.2.8 (host): `kv100` marker=1.0 vs `kv100z`=1.060546875; controls
+  `kv96`/`kv96z`=1.081054688 and `kv128`/`kv128z`=1.060546875 agree;
+  `kv100split32`=1.228515625.
+- B5 **NOT OBSERVED** on RADV (as documented): deterministic, repeatable
+  outputs (`bad_nek2/3=0x3e000000`, `bad_nev2/3=0x3cea0000`), no device loss,
+  on both Mesa versions. B5 remains REPRODUCED (device lost) on NVIDIA.
+- `test1`–`test5` (PyTorch/CUDA tier) error on this host for lack of torch —
+  pre-existing, unrelated to the Vulkan tier.
+
+**3. Real-ggml FLASH_ATTN_EXT matrix on 780M
+(`spir-v/run_amd_radv_ggml_fa_in_podman.sh`, Mesa 25.2.8 via host ICD/libs):**
+22 curated cases × {default, noflip, scalar} = **66/66 PASS**, rc=0, zero
+device loss (summary: `/tmp/opencode/amd-ggml-fa/summary.tsv`, logs in
+`out/`). Pipeline selection matches the tuning + demotion code exactly:
+- N>=64 aligned f16/f16 → `flash_attn_f32_f16_aligned_flip_cm1` (default),
+  `..._aligned_cm1` (noflip), `..._aligned` (scalar).
+- N<64 → non-flip `..._aligned_cm1`; scalar mode → `..._aligned`.
+- Unaligned hsk=hsv=72 → `flash_attn_f32_f16_flip_cm1` / `..._cm1` /
+  `flash_attn_f32_f16` (flip still chosen; the `aligned` name flag is false).
+- Quantized K/V: q4/q4 dense `kv_view=0` N=75 → flip+aligned (because
+  `use_dequant_kv` converts K/V to f16 scratch, so the f16 tuning rules apply);
+  q8/q8, q8/q4 and q4/q4 `kv_view=1` (strided) → non-flip unaligned (q8_0
+  rows are 68 B, failing the flip path's 16-byte `kv_16b` check → demotion).
+- RADV executable statistics (Mesa 25.2.8, `GGML_VK_PIPELINE_STATS`):
+
+  | pipeline | SGPR | VGPR | LDS | spilled | code |
+  |---|---|---|---|---|---|
+  | `flash_attn_f32_f16` (scalar) | 128 | 168 | 33280 | 0 | 22136 |
+  | `flash_attn_f32_f16_aligned` (scalar) | 128 | 64 | 1024 | 0 | 18228 |
+  | `flash_attn_f32_f16_cm1` | 128 | 96 | 22016 | 0 | 11576 |
+  | `flash_attn_f32_f16_aligned_cm1` | 128 | 96 | 22528 | 0 | 12812 |
+  | `flash_attn_f32_f16_flip_cm1` | 128 | 128 | 20480 | 0 | 10524 |
+  | `flash_attn_f32_f16_aligned_flip_cm1` | 128 | 168 | 26624 | 0 | 11476 |
+
+- This is the first time the **actual production cm1 path (flip and non-flip)**
+  ran and passed ggml's own correctness tests on 780M — at test-backend-ops
+  tolerance, not bit-exact. The bit-exact cm1 numerics model (coop-matrix
+  reduction order, LDS staging) remains unbuilt; §8.12 gap #2 is narrowed to
+  "runs + passes tolerance tests, no bit-exact model".
+
+**Gap-list deltas vs §8.12:** #2 (cm1 unexercised) → cm1 flip/non-flip/scalar
+all run and pass real-ggml tests on 780M; bit-exact cm1 model still open.
+#4 (B2 root cause open) → **characterized on RADV** (~2^-13 approximate
+reciprocal + RNE conversion; sharp threshold, both Mesa versions). #3 (scalar
+production shapes) → partially covered by the real-ggml matrix (KV up to 4096,
+masks, GQA, SWA, tails, quant) at tolerance level. #1 (cm2 unreachable) and
+#5 (B5 semantics unmodeled) unchanged.

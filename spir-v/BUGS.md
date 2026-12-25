@@ -109,18 +109,26 @@ round-trip ≤ scale/2.
   (`flash_attn.comp:189,821`). Error up to **8616 f32-ULPs** vs f64-correct.
 - **code** ✅ source · **repro** ✅ all dumps (grid check) — not yet reported upstream.
 
-### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M), ROOT CAUSE OPEN**
+### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M), ROOT CAUSE CHARACTERIZED ON RADV (§8.13)**
 - `[0,-2]`-score rows take an RTZ-like value (position 1048.576 → 1048) while 19 other
   rows (incl. near-halfway .905/.99) prove RNE on the same instruction; **bit-identical on
   Mesa/Intel, Mesa/AMD RADV (780M) and NVIDIA proprietary**; narrowed: the Q8 dequant
   `d*qs` multiply rounds RNE correctly on all drivers → anomaly is specific to that
   `OpFConvert` site.
+- **Root cause on RADV (780M, 2026-12-24, `FINDINGS.md` §8.13):** the f16 conversion
+  itself is RNE; the **f32 reciprocal `1/Lf` is computed at ~2^-13 relative precision
+  (approximate reciprocal, systematically low)**. A 33-fixture sweep isolating `Lfrcp`
+  shows one sharp threshold: rows with `rel >= 1.50e-4` match RNE, rows with
+  `rel <= 1.19e-4` match truncation; `2^-13 = 1.2207e-4` falls exactly in the gap
+  `[1.187e-4, 1.501e-4]`, identical on Mesa 23.2.1 and 25.2.8. The "RTZ-like" rows are
+  those whose exact reciprocal sits within 2^-13 of an f16 midpoint (perturbed below the
+  midpoint → rounds down). A true RTZ conversion is ruled out. Whether Intel/NVIDIA share
+  the 2^-13 threshold is unverified (no such GPU here); their rows are consistent with it.
 - **repro** ✅ device dumps + fixtures — every diagnostic row (`neg`, `negswap`,
   `negv21`, `disc1`-`disc4`, `ndisc1`-`ndisc3`) is regenerable from tracked code via
   `live/mkfixtures.py` (rows added 2026-12-24; the originals were untracked
-  ad-hoc files under the gitignored `fixtures/shapes/`) — root cause open
-  (see `BACKLOG.md` §A). Re-confirmed bit-identically on 780M/RADV with both
-  Mesa 23.2.1 and 25.2.8 (`FINDINGS.md` §8.12).
+  ad-hoc files under the gitignored `fixtures/shapes/`); the threshold sweep is
+  `spir-v/run_amd_radv_b2_sweep_in_podman.sh` (`FINDINGS.md` §8.13).
 
 ### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
@@ -346,19 +354,22 @@ matches reality — but that changes ggml's public behavior, so the widen-first 
 preferred. Report to ggml upstream using `bugs-reproduced/test6_ggml_vulkan.py` as the
 minimal repro (it demonstrates the f16 grid on both Intel and NVIDIA).
 
-### B2 — Lfrcp rounding anomaly (root cause open → fix after diagnosis)
-1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` as the minimal
-   cross-vendor repro (same wrong value on Mesa/Intel and NVIDIA proprietary) and
-   report to both Mesa and NVIDIA — cross-stack agreement on an RTE violation points
-   into the shared emitted sequence rather than one driver.
-2. **Candidate workaround (unverified, needs root cause)**: avoid converting `1/Lf`
-   altogether — normalize by an f16 division (`Of / FLOAT_TYPE(Lf)`) or fold the
-   reciprocal into the existing `eMf` scaling, so no standalone `OpFConvert %half` of
-   the intermediate occurs. Whether the anomaly follows the *value* (1048.576) or the
-   *instruction site* decides if this helps — that's exactly what the planned `Lf` sweep
-   (BACKLOG §A) will answer.
-3. **Until then**: keep it as a documented assumption gap (RTE holds everywhere except
-   this site) — models and proofs state the exception explicitly.
+### B2 — Lfrcp rounding anomaly (root cause characterized on RADV: ~2^-13 approximate reciprocal; conversion is RNE)
+1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` (+ `test7` for B4/B5)
+   as the minimal cross-vendor repro and report to Mesa (RADV) — the 780M sweep
+   (`FINDINGS.md` §8.13) shows the reciprocal `1/Lf` is computed at ~2^-13
+   relative precision with a sharp midpoint threshold, identical on Mesa 23.2.1
+   and 25.2.8, i.e. an ACO/RADV lowering choice (approximate reciprocal for
+   `OpFDiv`), not an IEEE RTE violation in the conversion itself.
+2. **Candidate workaround (unverified)**: avoid the standalone f32 reciprocal +
+   f16 conversion of `1/Lf` — normalize by an f16 division
+   (`Of / FLOAT_TYPE(Lf)`) or fold the reciprocal into the existing `eMf`
+   scaling. Since the perturbation rides on the *value* of `1/Lf` (threshold at
+   2^-13 relative), any path that computes the same approximate reciprocal will
+   show the same midpoint behavior; only removing the approximate reciprocal
+   (or accepting it) changes the output.
+3. **Until then**: keep it as a documented assumption gap (RTE holds everywhere
+   except this site) — models and proofs state the exception explicitly.
 
 ### B3 — `split_kv=0` silent zeros (ours; latent footgun)
 Fix at the host, where the invalid config is created (production never sets

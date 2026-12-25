@@ -53,6 +53,7 @@ podman run --rm --shm-size=2g --device /dev/dri bugs-reproduced
 | `test4_xformers_unbind.py` | A4 (xformers#1417) | `unbind(dim=-1)` negative-dim strides | **CPU only** (vendored audited files) | up to 3× `[REPRODUCED]` |
 | `test5_sage_quant_scale.py` | A5 (Sage#423) | quant `tl.load` without `other=` + missing epsilon | NVIDIA | `[REPRODUCED]` zero-scale; tail-lane observation honest |
 | `test6_ggml_vulkan.py` | B1/B2/B3 | ggml f16-store, `Lfrcp` rounding anomaly, `split_kv=0` zeros | **Vulkan: Intel or AMD/RADV (Radeon 780M verified) + RTX (if ICD visible)** | 3× `[REPRODUCED]` per device |
+| `test7_ggml_vulkan_scalar.py` | B4/B5 | scalar ragged-KV past-tensor read (twin fixtures) + malformed-push division-by-zero | **Vulkan: Intel or AMD/RADV (Radeon 780M verified) + RTX (if ICD visible)** | B4 `[REPRODUCED]`; B5 `[REPRODUCED]` on NVIDIA (device lost), `[NOT OBSERVED]` deterministic return on RADV 780M |
 
 **Platform honesty**: SageAttention's kernels are CUDA/Triton (NVIDIA-only) — there is
 no Intel/AMD execution path to test (not a gap; a platform limit). The Intel and AMD
@@ -109,14 +110,26 @@ A1/2/3/5 [SKIPPED] no CUDA device (CUDA/Triton kernels cannot run on AMD here)
 ```
 
 `test6` was extended to detect AMD/RADV devices (using the full device name, since
-older Mesa reports `AMD Unknown (RADV GFX1103_R1)`). Follow-on live scalar probes
-(not part of `run_all.sh`): **B4 reproduced** on the scalar path (KV=100 twins 1.0 vs
+older Mesa reports `AMD Unknown (RADV GFX1103_R1)`). Follow-on live scalar probes:
+**B4 reproduced** on the scalar path (KV=100 twins 1.0 vs
 1.060546875; KV=96/128 controls equal); **B5 malformed-push divide-by-zero did not
 wedge RADV** (deterministic output instead, same on Mesa 23.2.1 and 25.2.8);
 Q8_0/shape/async/canary clean. The cm2 path is not runnable on RADV (NV
-cooperative-matrix2/tensor extensions absent); the AMD-native cm1 path is still
-unmodeled. Details: `../FINDINGS.md` §8.12; reproducer:
-`../run_amd_radv_followup_in_podman.sh`.
+cooperative-matrix2/tensor extensions absent). Details: `../FINDINGS.md` §8.12;
+reproducer: `../run_amd_radv_followup_in_podman.sh`.
+
+**GPU-idle clean campaign (2026-12-24, later same day — `FINDINGS.md` §8.13):**
+with no competing GPU workload, `run_all.sh` on the host (Mesa 25.2.8) gives
+B1–B3 3/3 (`test6`) and **B4 `[REPRODUCED]` / B5 `[NOT OBSERVED]` (`test7`, new,
+wired into `run_all.sh`)**; identical B4/B5 values inside the Mesa 23.2.1 image.
+`test1`–`test5` error without torch (CUDA tier, pre-existing). The B2 anomaly is
+now root-caused on RADV: the f16 conversion is RNE and the f32 reciprocal `1/Lf`
+is computed at ~2^-13 relative precision (33-fixture midpoint sweep, sharp
+threshold, identical on both Mesas — `../run_amd_radv_b2_sweep_in_podman.sh`).
+The real production **cm1** path (flip + non-flip) ran and passed the full
+22-case × 3-mode ggml FLASH_ATTN_EXT matrix **66/66** on 780M
+(`../run_amd_radv_ggml_fa_in_podman.sh`); a bit-exact cm1 numerics model is
+still open.
 
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with
