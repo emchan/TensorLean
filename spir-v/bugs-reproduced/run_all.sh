@@ -14,7 +14,8 @@ fi
 total=0
 errors=0
 for t in test1_sage_mask_leak.py test2_sage_causal_oob.py test3_sage_varlen_mask.py \
-         test4_xformers_unbind.py test5_sage_quant_scale.py test6_ggml_vulkan.py; do
+         test4_xformers_unbind.py test5_sage_quant_scale.py test6_ggml_vulkan.py \
+         test7_ggml_vulkan_scalar.py; do
   echo
   echo "======================= $t ======================="
   out=$(python3 "$t" 2>&1); rc=$?
