@@ -7,7 +7,13 @@ reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream i
 
 Full evidence: ggml findings in `FINDINGS.md`; attention-ecosystem audit report
 vendored at `bugs-reproduced/AUDIT-FINDINGS.md`; original NumPy repros + captured
-outputs in `bugs-reproduced/repro/`.
+outputs in `bugs-reproduced/repro/`. Wave-2 audit (Triton fused-attention tutorial):
+report vendored at `bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`, path-patched repros +
+result logs in `bugs-reproduced/repro/wave2/`, audited tutorial file in
+`bugs-reproduced/vendor/triton/`.
+
+Feynman-style first-principles explanations of every bug (how found, proof chain,
+why wrong, fix, why the fix is correct): `proof-first-principles.md`.
 
 ---
 
@@ -460,3 +466,89 @@ a symlinked `-v` source as a *dangling* link (mount `readlink -f` output under b
 SageAttention Triton kernels load via a synthetic-parent import (`_sage_triton.py`)
 because `SAGEATTN_SKIP_CUDA_BUILD` leaves the package `__init__` unimportable, and
 `vulkan.h` needs `libx11-dev`.
+
+---
+
+## H. Triton fused-attention tutorial (wave-2 audit, 2026-12-24)
+
+Source: `triton-lang/triton` `python/tutorials/06-fused-attention.py` (file history:
+60 commits, latest `dc3101b` 2026-09-19); environment torch 2.14.1+cu126 / triton
+3.8.0 / RTX 3060. Full detail + coverage log: `bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`;
+repro scripts (path-patched to be repo-relative): `bugs-reproduced/repro/wave2/`;
+captured result logs: `bugs-reproduced/repro/wave2/logs/`. **All seven H-bugs below
+were independently re-executed by the session on this host's RTX 3060 before
+registration** (not taken on the audit agent's word).
+
+### H1 (= BUG-1, HIGH) — autotune cache key omits `STAGE` → causal fwd silently wrong after a non-causal autotune — **CONFIRMED · REPRODUCED**
+`06-fused-attention.py:174`: `key=["N_CTX","HEAD_DIM","FP8_OUTPUT","warp_specialize"]` — no
+`STAGE`; triton's autotuner only prunes on cache *miss*, so a causal call reuses the
+non-causal config (e.g. `BLOCK_M < BLOCK_N`) chosen for the same `N_CTX` → causal off-band
+loop overruns the diagonal unmasked. Re-executed here: forced `(64,128)` causal config →
+max_err **1.116** (same config legal for non-causal: 9.8e-4). **Independent corroboration:
+open upstream PR #12495** (EthanZhong02, 2026-10-26, unmerged at HEAD) describes the
+identical root cause with an RTX 3090 repro — pre-dates our audit; we add the exact key
+line + a deterministic forced-cache repro on a second GPU.
+
+### H2 (= BUG-2, HIGH) — `N_CTX % BLOCK_M != 0` → OOB writes + head/batch aliasing + fake-key dilution — **CONFIRMED · REPRODUCED**
+Three mechanisms, one root (no tail handling in forward): unmasked epilogue `tl.store` to
+`M` (`:243-244`) writes past the `Z*H*N_CTX` tensor (**458 guard floats overwritten** across
+5 seqlens, re-executed here); flat-descriptor aliasing overwrites head/batch `h+1`'s first
+rows with head `h`'s OOB rows (H=2 causal: rows 0–27 wrong, err **1.446** = exactly the
+`64−(100−64)` tail rows; B=2 cross-batch variant reproduced); non-causal STAGE-3 dilution
+from zero-filled/aliased fake keys (err 0.04–0.34). No upstream issue found; not in
+TensorLean's table. Repro: `repro/wave2/test_triton_tutorial.py tails`, `debug_isolate.py`,
+`test_triton_fillin.py`.
+
+### H3 (= BUG-3, MED-HIGH) — causal stage-2 mask uses `-1.0e6` instead of `-inf` (`:74`) — **CONFIRMED · REPRODUCED**
+Finite mask penalty applied before the running max: once a masked future key's scaled score
+exceeds the best visible score by >1e6, `m_ij` comes from masked entries → row 0 output
+`[0,0,0,0]` vs reference `[5,5,5,5]` (err **5.0**) — re-executed here at both `scale=100`
+and the **default** `sm_scale=0.5` with fp16-legal values (`k=30000`). Same bug class as
+wave-1's SageAttention A1 / Sage#419 (finite mask constant) — extends the pattern to a new
+codebase. No upstream triton issue found.
+
+### H4 (= BUG-4, MED) — backward pre-scales K in fp16 (`:590`) → root cause of open upstream #5971 — **CONFIRMED · REPRODUCED**
+`arg_k = arg_k * (ctx.sm_scale * RCP_LN2)` rounds in fp16 (ulp grows with magnitude), so
+`q·arg_k` carries ~1% error for `|k·scale| ≳ 10`; forward avoids this by scaling in fp32
+*after* the dot (`:79`). Re-executed on #5971's exact input: dq **0.322** / dv **0.270** vs
+fp64, while the tutorial's own fp16 reference is within 0.0197 (kernel is 13.6× worse than
+fp16 noise); switching to `sm_scale=2·ln2` (exact fp16 pre-scale) drops dv 20× to 0.0134.
+Upstream #5971 (open since 2025-02) has **no root cause** — ours is the missing diagnosis.
+
+### H5 (= BUG-5, MED) — `HEAD_DIM=16` claimed supported (`:512`) but cannot run — **CONFIRMED · REPRODUCED**
+`assert HEAD_DIM_K in {16,...}` vs `tl.static_assert(BLOCK_N <= HEAD_DIM)` (`:188`) with
+`BLOCK_N ∈ {32,64,128}` — every config violates it for D=16; re-executed here
+(`CompileTimeAssertionFailure`, causal + non-causal). No upstream issue found.
+
+### H6 (= BUG-6, MED) — backward hard-codes `NUM_STAGES=5` (`:585`) → OutOfResources on all consumer GPUs for D≥128 — **CONFIRMED · REPRODUCED**
+sm_86 shared-mem limit 101376 B: D=128 needs **109568 B**, D=256 needs 218112 B —
+re-executed here with the exact numbers (`OutOfResources ... Required: 109568, Hardware
+limit: 101376`). A100/H100 CI masks it; blocks the tutorial's headline config on the exact
+audience a tutorial serves. No matching upstream issue found.
+
+### H7 (= BUG-7, MED-LOW) — forward accepts invalid inputs, returns silent garbage — **CONFIRMED · REPRODUCED**
+Descriptors hard-code contiguity + equal q/k/v shapes; no validation. Re-executed here:
+non-contiguous q → **no assert, max_err 5.94**; k/v seqlen 2× q → runs silently; GQA
+(k/v half heads) → 31232 NaNs, no error. Backward's stride asserts fire only after the
+wrong forward already ran.
+
+### H-notes (verified refinements of the audit's "minor" list)
+- **S-1 refinement (found during verification):** the audit's note says "torch 2.14
+  tolerates the 7-vs-6 backward return" — true only for a **contiguous** `dout`
+  (`out.backward(torch.ones_like(out))` completes, grads set — re-executed). The natural
+  pattern `out.sum().backward()` **raises a bare `AssertionError`** on torch 2.14.1: sum
+  backward passes `do` expanded with strides `(0,0,0,0)` (cf. pytorch#64529), tripping the
+  tutorial's own `assert do.is_contiguous()` (`:578`). Whether the expanded-sum-grad layout
+  is new in 2.14 was not established (no older torch installed here). Upstream #7666 covers
+  the return-count hygiene only.
+- S-2 (negative `sm_scale` inverts the stage-1 max via `tl.max(qk,1)*qk_scale`, `:78`) and
+  S-3 (`N_CTX < 64` → clean `AutotunerError`, verified graceful) remain minor/unreproduced
+  as such.
+
+### Checked clean (wave-2, evidence-based — audit agent ran, session re-verified method)
+PyTorch SDPA `MATH` (178 adversarial cases vs independent fp64 oracle — clean; conventions
+documented), FLASH/CUDNN/EFFICIENT (69 fwd + 6 bwd + nested + dropout — zero divergences;
+every unsupported combo raises guarded errors), `flex_attention` (56/56 at fp32-noise
+across tile-edge causals, tails, mask_mods, GQA, D=16–256, decode, score_mod), triton core
+paths (standard-shape fwd+bwd post-#8565; fp8 fwd validates #11461). Overlap with
+TensorLean's table: disjoint (their only Triton row is #12226 E8M0 `_upcast_from_mxfp`).

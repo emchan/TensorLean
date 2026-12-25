@@ -1,0 +1,166 @@
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Memory efficient kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1240.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Memory Efficient attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:600.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1242.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Expected query, key and value to all be of dtype: {Half, BFloat16}. Got Query dtype: float, Key dtype: float, and Value dtype: float instead. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:110.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: cuDNN attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1244.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: cuDNN attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:922.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:588.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 127 seqlen_k: 129. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 129 seqlen_k: 127. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 17 seqlen_k: 31. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 1 seqlen_k: 127. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Memory efficient kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1240.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Memory Efficient attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:600.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1242.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:588.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: cuDNN attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1244.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: cudnn SDPA does not support key/value sequence length 1. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:705.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 127 seqlen_k: 1. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: cuDNN attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:922.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 2 seqlen_k: 512. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Expected query, key and value to all be of dtype: {Half, BFloat16}. Got Query dtype: float, Key dtype: float, and Value dtype: float instead. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:110.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 127 seqlen_k: 129. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 129 seqlen_k: 127. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 17 seqlen_k: 31. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 1 seqlen_k: 127. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  return F.scaled_dot_product_attention(
+== basic square shapes, fp16, causal/noncausal ==
+  [sq torch.float16 L=17 causal=False] MATH=2.15e-04 FLASH=2.44e-04 CUDNN=2.44e-04 EFFICIENT=2.44e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=17 causal=True] MATH=3.48e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=127 causal=False] MATH=6.10e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=127 causal=True] MATH=3.73e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=129 causal=False] MATH=6.10e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=129 causal=True] MATH=3.52e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [sq torch.float16 L=1024 causal=False] MATH=3.05e-05 FLASH=6.10e-05 CUDNN=6.10e-05 EFFICIENT=6.10e-05 | worst-vs-MATH-ok
+  [sq torch.float16 L=1024 causal=True] MATH=4.19e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=17 causal=False] MATH=1.64e-03 FLASH=1.95e-03 CUDNN=1.95e-03 EFFICIENT=1.95e-03 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=17 causal=True] MATH=2.88e-03 FLASH=3.91e-03 CUDNN=3.91e-03 EFFICIENT=3.91e-03 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=127 causal=False] MATH=4.87e-04 FLASH=9.77e-04 CUDNN=9.77e-04 EFFICIENT=9.77e-04 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=127 causal=True] MATH=3.76e-03 FLASH=3.91e-03 CUDNN=3.91e-03 EFFICIENT=3.91e-03 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=129 causal=False] MATH=4.88e-04 FLASH=9.77e-04 CUDNN=9.77e-04 EFFICIENT=9.77e-04 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=129 causal=True] MATH=3.89e-03 FLASH=7.81e-03 CUDNN=7.81e-03 EFFICIENT=7.81e-03 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=1024 causal=False] MATH=2.44e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [sq torch.bfloat16 L=1024 causal=True] MATH=2.78e-03 FLASH=3.91e-03 CUDNN=3.91e-03 EFFICIENT=3.91e-03 | worst-vs-MATH-ok
+  [sq torch.float32 L=17 causal=False] MATH=9.42e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.54e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=17 causal=True] MATH=1.28e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.98e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=127 causal=False] MATH=1.11e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.64e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=127 causal=True] MATH=1.18e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.68e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=129 causal=False] MATH=9.41e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.64e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=129 causal=True] MATH=1.38e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.68e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=1024 causal=False] MATH=1.16e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.49e-07 | worst-vs-MATH-ok
+  [sq torch.float32 L=1024 causal=True] MATH=1.12e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=3.04e-07 | worst-vs-MATH-ok
+
+== non-square q != kv (causal alignment is the classic divergence) ==
+  [nsq torch.float16 127x129 causal=False] MATH=5.80e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 127x129 causal=True] MATH=3.14e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 129x127 causal=False] MATH=6.07e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 129x127 causal=True] MATH=2.43e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 17x31 causal=False] MATH=1.19e-04 FLASH=2.44e-04 CUDNN=2.44e-04 EFFICIENT=2.44e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 17x31 causal=True] MATH=3.60e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [nsq torch.float16 1x127 causal=False] MATH=3.02e-05 FLASH=6.10e-05 CUDNN=6.10e-05 EFFICIENT=6.10e-05 | worst-vs-MATH-ok
+  [nsq torch.float16 1x127 causal=True] MATH=0.00e+00 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=0.00e+00 EFFICIENT=0.00e+00 | worst-vs-MATH-ok
+  [nsq torch.float16 127x1 causal=False] MATH=0.00e+00 FLASH=0.00e+00 CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=0.00e+00 | worst-vs-MATH-ok
+  [nsq torch.float16 127x1 causal=True] MATH=0.00e+00 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=0.00e+00 | worst-vs-MATH-ok
+  [nsq torch.float16 2x512 causal=False] MATH=2.80e-05 FLASH=3.05e-05 CUDNN=3.05e-05 EFFICIENT=3.05e-05 | worst-vs-MATH-ok
+  [nsq torch.float16 2x512 causal=True] MATH=2.41e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [nsq torch.float32 127x129 causal=False] MATH=8.90e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.49e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 127x129 causal=True] MATH=1.01e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.39e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 129x127 causal=False] MATH=8.90e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=1.27e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 129x127 causal=True] MATH=1.04e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=3.67e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 17x31 causal=False] MATH=1.14e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.22e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 17x31 causal=True] MATH=1.33e-07 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.67e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 1x127 causal=False] MATH=3.09e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=7.45e-08 | worst-vs-MATH-ok
+  [nsq torch.float32 1x127 causal=True] MATH=0.00e+00 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.38e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 127x1 causal=False] MATH=0.00e+00 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.38e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 127x1 causal=True] MATH=0.00e+00 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.38e-07 | worst-vs-MATH-ok
+  [nsq torch.float32 2x512 causal=False] MATH=2.08e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=3.73e-08 | worst-vs-MATH-ok
+  [nsq torch.float32 2x512 causal=True] MATH=8.94e-08 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=2.98e-07 | worst-vs-MATH-ok
+
+== head dims at edges ==
+  [hd D=16 causal=True] MATH=2.34e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [hd D=32 causal=True] MATH=3.36e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [hd D=64 causal=True] MATH=3.65e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok/home/opencode/attn-audit2/test_backends.py:84: UserWarning: head_dim should be no more than 128 (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:672.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:84: UserWarning: Flash Attention does not support non-null attn_mask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:281.)
+  return F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/oracle.py:72: RuntimeWarning: invalid value encountered in subtract
+  scores = scores - rowmax
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: Memory efficient kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1240.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: Memory Efficient attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:600.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: Flash attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1242.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: Flash attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:588.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: cuDNN attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1244.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:189: UserWarning: cuDNN dropout probability resolution is limited to 1/16.Use a dropout probability that is a multiple of 1/16 to select the cuDNN backend (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:604.)
+  o1 = F.scaled_dot_product_attention(q, k, v, dropout_p=0.2, scale=64 ** -0.5)
+W1224 16:46:06.676000 2511201 torch/fx/_symbolic_trace.py:57] is_fx_tracing will return true for both fx.symbolic_trace and torch.export. Please use is_fx_tracing_symbolic_tracing() for specifically fx.symbolic_trace or torch.compiler.is_compiling() for specifically torch.export/compile.
+
+  [hd D=96 causal=True] MATH=3.95e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [hd D=128 causal=True] MATH=4.41e-04 FLASH=9.77e-04 CUDNN=9.77e-04 EFFICIENT=9.77e-04 | worst-vs-MATH-ok
+  [hd D=256 causal=True] MATH=4.27e-04 FLASH=4.88e-04 CUDNN=RAISE(RuntimeError: No available kernel. Abort) EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+
+== GQA ==
+  [gqa 8/2 L=127 causal=False] MATH=6.10e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 8/2 L=129 causal=False] MATH=6.10e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 8/2 L=127 causal=True] MATH=4.75e-04 FLASH=9.77e-04 CUDNN=9.77e-04 EFFICIENT=9.77e-04 | worst-vs-MATH-ok
+  [gqa 8/2 L=129 causal=True] MATH=2.44e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [gqa 8/1 L=127 causal=False] MATH=6.09e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 8/1 L=129 causal=False] MATH=6.09e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 8/1 L=127 causal=True] MATH=3.97e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [gqa 8/1 L=129 causal=True] MATH=4.28e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [gqa 6/3 L=127 causal=False] MATH=6.09e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 6/3 L=129 causal=False] MATH=6.10e-05 FLASH=1.22e-04 CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [gqa 6/3 L=127 causal=True] MATH=4.21e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+  [gqa 6/3 L=129 causal=True] MATH=2.43e-04 FLASH=4.88e-04 CUDNN=4.88e-04 EFFICIENT=4.88e-04 | worst-vs-MATH-ok
+
+== attn_mask variants + is_causal combined ==
+  [bool mask] MATH=1.18e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=2.44e-04 EFFICIENT=2.44e-04 | worst-vs-MATH-ok
+  [all-masked-row mask] MATH=6.06e-05 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=1.22e-04 EFFICIENT=1.22e-04 | worst-vs-MATH-ok
+  [float mask] MATH=4.88e-04 FLASH=RAISE(RuntimeError: No available kernel. Abort) CUDNN=9.77e-04 EFFICIENT=9.77e-04 | worst-vs-MATH-ok
+  -- is_causal + attn_mask combined --
+    MATH: raised RuntimeError: _scaled_dot_product_attention: Explicit attn_mask should not be set wh
+    FLASH: raised RuntimeError: _scaled_dot_product_attention: Explicit attn_mask should not be set wh
+    CUDNN: raised RuntimeError: _scaled_dot_product_attention: Explicit attn_mask should not be set wh
+    EFFICIENT: raised RuntimeError: _scaled_dot_product_attention: Explicit attn_mask should not be set wh
+
+== dropout determinism ==
+    MATH: deterministic=True NaNs=0
+    FLASH: deterministic=True NaNs=0
+    CUDNN: raised RuntimeError: No available kernel. Aborting execution.
+    EFFICIENT: deterministic=True NaNs=0
+
+== ragged batch via nested tensors (if supported) ==
+    MATH: raised RuntimeError: The size of tensor a (127) must match the size of tensor b (100) at no
+    FLASH: raised RuntimeError: The size of tensor a (127) must match the size of tensor b (100) at no
+    CUDNN: raised RuntimeError: The size of tensor a (127) must match the size of tensor b (100) at no
+    EFFICIENT: raised RuntimeError: The size of tensor a (127) must match the size of tensor b (100) at no
+
+==== BACKEND SUMMARY (divergences) ====

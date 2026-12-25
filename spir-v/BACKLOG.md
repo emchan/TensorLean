@@ -64,20 +64,23 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
 
 ### Tier 0 — cross-cutting (the engine for every tier)
 
-_Wave-2 agent running since 2026-12-24: Tier-1 items + Tier-2 remainder (triton tutorial,
-SDPA-math oracle, flash/cudnn disagreement harness, flex_attention) → `/home/opencode/attn-audit2/FINDINGS.md`._
+_Wave-2 audit completed 2026-12-24/25: report `bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`,
+repro scripts `bugs-reproduced/repro/wave2/`, audited tutorial `bugs-reproduced/vendor/triton/`.
+Findings: 7 bugs (H1-H7) in the Triton fused-attention tutorial, all RTX-3060-reproduced where
+runtime-reachable; SDPA MATH oracle clean vs fp64 (usable as Tier-2 oracle); flex_attention
+checked clean at torch 2.14 for the tested mask/causal/GQA/tail configs._
 - [ ] Adversarial differential suite as reusable harness: NumPy reference + inputs {exp-overflow
       logits ±100, subnormals, seqlen tails 1/17/127/129, causal diagonal ±1, GQA group>1,
       all-masked rows, single-element rows} replayed against every backend we can stand up.
       Findings in any backend → minimize into this harness.
 
 ### Tier 1 — hours, local/CPU, tiny surface (start here)
-- [~] **Triton fused-attention tutorial** (`python/tutorials/06-fused-attention.py`): single file,
+- [x] **Triton fused-attention tutorial** (audit 2026-12-24/25 — 7 bugs H1-H7, register `BUGS.md` §H): single file,
       FA2-style fwd+bwd, runnable on our RTX 3060 — full comprehension + differential vs torch
       SDPA math. Cheapest complete target.
 - [ ] **SageAttention quant-scale math** (NumPy-portable pass): quant/dequant round-trip, zero
       scales, scale broadcast, per-tile vs per-token — no CUDA needed for this slice.
-- [~] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU): masks, causal, GQA,
+- [x] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU, audit 2026-12-24/25 — clean vs fp64 oracle; harness kept in `bugs-reproduced/repro/wave2/oracle.py`): masks, causal, GQA,
       tails — establishes the oracle for Tier 2 black-box tests.
 
 ### Tier 2 — RTX-runnable with wheels
@@ -106,11 +109,11 @@ SDPA-math oracle, flash/cudnn disagreement harness, flex_attention) → `/home/o
       int32 page-idx multiply) — needs a maintainer-account go-ahead; (b) the remaining Tier-0 adversarial harness (shared reference
       suite) from `/home/opencode/attn-audit/` -- the3 NumPy repros and the full
       audit report are now vendored in `bugs-reproduced/`.
-- [~] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
+- [x] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX** (audit 2026-12-24/25 — no new divergence beyond H-series; see wave-2 report): cross-backend disagreement
       harness (math vs flash vs cudnn vs efficient — disagreement = bug signal); cuDNN is
       black-box but API-level (paged KV, THD, sliding-window, sinks; docs note SM10x NaN caveat
       for `block_mask` with cuDNN < 9.26).
-- [~] **`flex_attention`** (`score_mod`/`mask_mod`): mask-boundary codegen, causal diagonal,
+- [x] **`flex_attention`** (`score_mod`/`mask_mod`, audit 2026-12-24/25 — clean for tested configs): mask-boundary codegen, causal diagonal,
       block-tail tiles — Inductor-generated code bugs.
 
 ### Tier 3 — large codebases: review + selective runs

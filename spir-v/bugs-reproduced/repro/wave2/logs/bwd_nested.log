@@ -1,0 +1,41 @@
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: Memory efficient kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1240.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: Memory Efficient attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:600.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: Flash attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1242.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: Flash attention does not support the is_causal flag when seqlen_q != seqlen_k. Got seqlen_q: 129 seqlen_k: 127. If you would like to use causal attention with non-square masks, please see CausalAttnMask. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:572.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: cuDNN attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1244.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/attn-audit2/test_backends.py:223: UserWarning: cuDNN attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:922.)
+  out = F.scaled_dot_product_attention(
+/home/opencode/.local/lib/python3.12/site-packages/torch/nested/__init__.py:119: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+  return torch._nested_tensor_from_tensor_list(ts, dtype, None, device, None)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: Memory efficient kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1240.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: Memory Efficient attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:600.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: Flash attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1242.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: Flash attention has been runtime disabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:588.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: cuDNN attention kernel not used because: (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:1244.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+/home/opencode/attn-audit2/test_backends.py:306: UserWarning: Experimental cuDNN SDPA nested tensor support is not enabled. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:879.)
+  o = F.scaled_dot_product_attention(qn, kn, vn, scale=64 ** -0.5)
+== backward cross-backend grads ==
+  [bwd 127x127 causal=True 4/4 D=64 torch.float16] ok: FLASH=2.0e-03 CUDNN=2.0e-03 EFFICIENT=2.0e-03 MATH-vs-f64=1.4e-03
+  [bwd 129x129 causal=True 4/4 D=64 torch.float16] ok: FLASH=2.0e-03 CUDNN=2.0e-03 EFFICIENT=2.0e-03 MATH-vs-f64=9.8e-04
+  [bwd 127x127 causal=False 4/4 D=64 torch.float16] ok: FLASH=2.4e-04 CUDNN=2.4e-04 EFFICIENT=2.4e-04 MATH-vs-f64=1.2e-04
+  [bwd 129x127 causal=True 4/4 D=64 torch.float16] ok: CUDNN=2.0e-03 EFFICIENT=2.0e-03 MATH-vs-f64=9.6e-04 raises={'FLASH': 'RuntimeError: No available kernel. Aborting execution.'}
+  [bwd 127x127 causal=True 8/2 D=64 torch.float16] ok: FLASH=3.9e-03 CUDNN=3.9e-03 EFFICIENT=3.9e-03 MATH-vs-f64=3.4e-03
+  [bwd 127x127 causal=True 4/4 D=128 torch.bfloat16] ok: FLASH=1.6e-02 CUDNN=1.6e-02 EFFICIENT=1.6e-02 MATH-vs-f64=7.8e-03
+
+== ragged batch via nested tensors (if supported) ==
+    MATH: max_err vs per-seq dense = 1.465e-03
+    FLASH: max_err vs per-seq dense = 0.000e+00
+    CUDNN: raised RuntimeError: No available kernel. Aborting execution.
+    EFFICIENT: max_err vs per-seq dense = 4.883e-04
+
+==== BACKEND SUMMARY (divergences) ====

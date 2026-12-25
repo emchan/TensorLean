@@ -1,0 +1,56 @@
+== sanity remainder (causal first per key) ==
+  >> sanity causal=True 1x4x1024x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  >> sanity causal=True 2x4x4096x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  >> sanity causal=True 1x2x128x64: ok ['5.521e-04', '1.764e-03', '1.681e-03', '1.824e-03']
+  >> sanity causal=True 2x8x1024x64: ok ['4.752e-04', '2.412e-03', '1.586e-03', '1.906e-03']
+  >> sanity causal=False 1x4x1024x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  >> sanity causal=False 2x4x4096x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  >> sanity causal=False 1x2x128x64: ok ['1.362e-04', '4.933e-04', '3.944e-04', '5.114e-04']
+  >> sanity causal=False 2x8x1024x64: ok ['6.834e-05', '3.894e-04', '3.086e-04', '2.480e-04']
+== shapes D=32/64/128/256 (D=16 expected static_assert EXC) ==
+  >> shapes D=16 causal=True: EXC CompileTimeAssertionFailure: at 12:4:
+def _attn_fwd(sm_scale, M,  #
+              Z, H, desc_q, desc_k, desc_v, desc_o, N_CTX,  #
+         
+  >> shapes D=16 causal=False: EXC CompileTimeAssertionFailure: at 12:4:
+def _attn_fwd(sm_scale, M,  #
+              Z, H, desc_q, desc_k, desc_v, desc_o, N_CTX,  #
+         
+  >> shapes D=32 causal=True: ok ['5.182e-04', '8.516e-04', '7.038e-04', '9.234e-04']
+  >> shapes D=32 causal=False: ok ['5.327e-05', '1.500e-04', '1.238e-04', '1.658e-04']
+  >> shapes D=256 causal=True: EXC OutOfResources: out of resource: shared memory, Required: 218112, Hardware limit: 101376. Reducing block sizes or `num_stages`
+  >> shapes D=256 causal=False: EXC OutOfResources: out of resource: shared memory, Required: 218112, Hardware limit: 101376. Reducing block sizes or `num_stages`
+== backward return count (upstream #7666, fixed grad shape) ==
+  >> retcount: backward OK, grad shape (1, 1, 128, 64)
+== cross-batch aliasing: B=2 H=1 L=100 (predict batch1 rows0..27 corrupted) ==
+  >> batch-aliasing: batch0 bad rows=[](0) batch1 bad rows=[0, 0, 0, 1, 0, 2](56) -> CONFIRMED cross-batch aliasing
+== aliasing race determinism (5 runs, L=100 H=2 causal) ==
+  >> race-determinism: run-to-run max diffs vs run0 = [0.0, 0.0, 0.0, 0.0]
+== fp8_e5m2 forward (provider path) ==
+  >> fp8 fwd: ran, max_err vs f32 ref = 8.657e-02 (atol fp8 ~0.125)
+
+==== FILLIN DONE ====
+  sanity causal=True 1x4x1024x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  sanity causal=True 2x4x4096x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  sanity causal=True 1x2x128x64: ok ['5.521e-04', '1.764e-03', '1.681e-03', '1.824e-03']
+  sanity causal=True 2x8x1024x64: ok ['4.752e-04', '2.412e-03', '1.586e-03', '1.906e-03']
+  sanity causal=False 1x4x1024x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  sanity causal=False 2x4x4096x128: EXC OutOfResources: out of resource: shared memory, Required: 109568, Hardware limit: 101376. Reducing block s
+  sanity causal=False 1x2x128x64: ok ['1.362e-04', '4.933e-04', '3.944e-04', '5.114e-04']
+  sanity causal=False 2x8x1024x64: ok ['6.834e-05', '3.894e-04', '3.086e-04', '2.480e-04']
+  shapes D=16 causal=True: EXC CompileTimeAssertionFailure: at 12:4:
+def _attn_fwd(sm_scale, M,  #
+              Z, H, desc_q, desc_k, desc_v, desc_o, N_CTX,  #
+         
+  shapes D=16 causal=False: EXC CompileTimeAssertionFailure: at 12:4:
+def _attn_fwd(sm_scale, M,  #
+              Z, H, desc_q, desc_k, desc_v, desc_o, N_CTX,  #
+         
+  shapes D=32 causal=True: ok ['5.182e-04', '8.516e-04', '7.038e-04', '9.234e-04']
+  shapes D=32 causal=False: ok ['5.327e-05', '1.500e-04', '1.238e-04', '1.658e-04']
+  shapes D=256 causal=True: EXC OutOfResources: out of resource: shared memory, Required: 218112, Hardware limit: 101376. Reducing block sizes or `num_stages`
+  shapes D=256 causal=False: EXC OutOfResources: out of resource: shared memory, Required: 218112, Hardware limit: 101376. Reducing block sizes or `num_stages`
+  retcount: backward OK, grad shape (1, 1, 128, 64)
+  batch-aliasing: batch0 bad rows=[](0) batch1 bad rows=[0, 0, 0, 1, 0, 2](56) -> CONFIRMED cross-batch aliasing
+  race-determinism: run-to-run max diffs vs run0 = [0.0, 0.0, 0.0, 0.0]
+  fp8 fwd: ran, max_err vs f32 ref = 8.657e-02 (atol fp8 ~0.125)

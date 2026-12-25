@@ -121,3 +121,16 @@ unmodeled. Details: `../FINDINGS.md` §8.12; reproducer:
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with
 their captured results — they run with plain NumPy, no GPU needed.
+
+## Wave-2 audit assets (Triton fused-attention tutorial, H1–H7)
+
+- `AUDIT-FINDINGS-WAVE2.md` — the wave-2 audit report (7 bugs + SDPA-math oracle
+  results + flex_attention clean-check).
+- `repro/wave2/` — path-patched repro scripts (`test_triton_fillin.py`,
+  `test_sdpa_math.py`, `test_backends.py`, `test_flex.py`, `oracle.py`,
+  `debug_*.py`) + captured `logs/`; run with torch (CUDA wheel for the RTX bugs,
+  CPU sufficient for the SDPA-math oracle check).
+- `vendor/triton/` — the audited tutorial file(s) as reviewed (pinned snapshot).
+
+Bug register: `../BUGS.md` §H; first-principles explanations (theorem chains,
+hardware models, methodology): `../proof-first-principles.md`.

@@ -1,0 +1,324 @@
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/.local/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py:2596: UserWarning: flex_attention called without torch.compile() - this will use an unfused implementation that materializes the full scores matrix instead of generating a fused kernel.
+
+SOLUTION: Use torch.compile(flex_attention)(...)
+
+If you want to debug your score_mod/mask_mod, you can set:
+torch.nn.attention.flex_attention._FLEX_ATTENTION_DISABLE_COMPILE_DEBUG = True
+
+This will allow you to use print statements or breakpoints. Note: This doesn't work with the backwards pass and may produce incorrect results.
+  _warn_once(
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8] torch._dynamo hit config.recompile_limit (8)
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]    function: 'create_block_mask' (/home/opencode/.local/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py:1967)
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]    last reason: 0/5: ___check_obj_id(mask_mod.__code__, 135850699745280), type=<class 'code'>  # if hasattr(fn, "__code__"):  # nn/attention/flex_attention.py:324 in _get_mod_type
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8] User stack trace:
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]   File "/home/opencode/.local/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2025, in create_block_mask
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]     mod_type = _get_mod_type(mask_mod)
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]   File "/home/opencode/.local/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 324, in _get_mod_type
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8]     if hasattr(fn, "__code__"):
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8] To log all recompilation reasons, use TORCH_LOGS="recompiles".
+W1224 16:57:19.257000 2547951 torch/_dynamo/convert_frame.py:2008] [0/8] To diagnose recompilation issues, see https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.recompilation.html
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 168, in run
+    ref, *_ = ref_fwd_bwd(q, k, v, mask_fn=None if causal else mask_fn,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 66, in ref_fwd_bwd
+    keep = mask_fn(bidx, hidx, midx, nidx)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 243, in <lambda>
+    mask_fn=lambda b, h, m, n: (h % 2 == 0) | (m >= n))
+                               ~~~~~~~~~~~~~^~~~~~~~~~
+RuntimeError: The size of tensor a (4) must match the size of tensor b (130) at non-singleton dimension 2
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 168, in run
+    ref, *_ = ref_fwd_bwd(q, k, v, mask_fn=None if causal else mask_fn,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 53, in ref_fwd_bwd
+    scores = torch.matmul(q64, k64.transpose(-2, -1)) * scale
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: The size of tensor a (8) must match the size of tensor b (2) at non-singleton dimension 1
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+Traceback (most recent call last):
+  File "/home/opencode/attn-audit2/test_flex.py", line 143, in case
+    err = fn()
+          ^^^^
+  File "/home/opencode/attn-audit2/test_flex.py", line 194, in run
+    e0, nm0 = max_err(out.double().cpu().numpy(), ref_out.cpu().numpy())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+/home/opencode/attn-audit2/test_flex.py:37: DeprecationWarning: _compile flag on create_block_mask was originally added to work around a torch.compile limitation. That limitation has since been addressed. So, to compile create_block_mask, we suggest doing torch.compile(create_block_mask). This still works for now, but will be removed in the future.
+  bm = create_block_mask(fn, q.shape[0], q.shape[1], q.shape[2], k.shape[2],
+== causal, tile-edge seqlens (BLOCK=128 boundaries) ==
+  [PASS] f causal L=127: max_err=1.1055769388867986e-07
+  [PASS] f causal L=128: max_err=1.2068846914903286e-07
+  [PASS] f causal L=129: max_err=1.0135675632128027e-07
+  [PASS] f causal L=255: max_err=1.360236108194357e-07
+  [PASS] f causal L=256: max_err=1.0303014319479331e-07
+  [PASS] f causal L=257: max_err=1.2144159278193456e-07
+  [FAIL] b causal L=127: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [FAIL] b causal L=128: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [FAIL] b causal L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== non-square + seqlen tails (q != kv) ==
+  [PASS] f 17x31 plain: max_err=5.7983933654526254e-08
+  [PASS] f 17x31 causal: max_err=9.105703968614876e-08
+  [PASS] f 127x129 plain: max_err=6.730768128959674e-08
+  [PASS] f 127x129 causal: max_err=7.52376385637632e-08
+  [PASS] f 129x127 plain: max_err=9.498855432776843e-08
+  [PASS] f 129x127 causal: max_err=7.567519377804643e-08
+  [PASS] f 1x127 plain: max_err=2.4555434421924538e-08
+  [PASS] f 1x127 causal: max_err=0.0
+  [PASS] f 127x1 plain: max_err=0.0
+  [PASS] f 127x1 causal: max_err=0.0
+  [PASS] f 200x65 plain: max_err=6.678679428939738e-08
+  [PASS] f 200x65 causal: max_err=8.248039717884126e-08
+  [FAIL] b 127x129 causal: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [FAIL] b 129x127 causal: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [FAIL] b 17x31 plain: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== custom mask_mod: boundary tiles, diagonal, blocks ==
+  [PASS] f diag-only L=129: max_err=0.0
+  [PASS] f band +-70 L=130: max_err=9.097693791371153e-08
+  [PASS] f band +-70 L=257: max_err=8.847775026521454e-08
+  [PASS] f alt-64-blocks L=256: max_err=1.1296175345121284e-07
+  [FAIL] f head-dep L=130: RuntimeError: The size of tensor a (4) must match the size of tensor b (130) at non-singleton dimension 2
+  [PASS] f row3 masked L=130: max_err=6.564672784536985e-08
+  [FAIL] b band +-70 L=130: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== GQA ==
+  [FAIL] f gqa H=8 Hkv=2 L=129: RuntimeError: The size of tensor a (8) must match the size of tensor b (2) at non-singleton dimension 1
+  [PASS] f gqa H=8 Hkv=1 L=130: max_err=1.0936394037597275e-07
+  [FAIL] b gqa H=8 Hkv=2 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== dtypes / head dims ==
+  [PASS] f causal fp16 L=130: max_err=0.0009765625
+  [PASS] f causal bf16 L=130: max_err=0.00390625
+  [PASS] f causal D=16 L=129: max_err=7.38047231108041e-08
+  [FAIL] b causal D=16 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [PASS] f causal D=32 L=129: max_err=6.871610117031857e-08
+  [FAIL] b causal D=32 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [PASS] f causal D=96 L=129: max_err=1.3877395804717807e-07
+  [FAIL] b causal D=96 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [PASS] f causal D=128 L=129: max_err=8.828811715044793e-08
+  [FAIL] b causal D=128 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  [PASS] f causal D=256 L=129: max_err=1.0135223638130242e-07
+  [FAIL] b causal D=256 L=129: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== score_mod ==
+  [PASS] score_mod relpos bias: max_err=7.49552979406598e-08
+== decode-style (tiny q) ==
+  [PASS] f decode q=1 kv=129 causal: max_err=0.0
+  [PASS] f decode q=1 kv=129 plain: max_err=2.411757497877698e-08
+  [PASS] f decode q=3 kv=129 causal: max_err=7.974358595674857e-08
+  [PASS] f decode q=3 kv=129 plain: max_err=2.1268173264199497e-08
+  [PASS] f decode q=17 kv=129 causal: max_err=8.375344040523203e-08
+  [PASS] f decode q=17 kv=129 plain: max_err=8.224175260251876e-08
+  [FAIL] b decode q=3 kv=129 causal: RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+== extreme values ==
+  [PASS] extreme std=30 causal: max_err=0.016361277651881778
+  [PASS] all-masked -> 0: max_err=0.0
+
+==== FLEX SUMMARY ====
+  f causal L=127: 1.1055769388867986e-07
+  f causal L=128: 1.2068846914903286e-07
+  f causal L=129: 1.0135675632128027e-07
+  f causal L=255: 1.360236108194357e-07
+  f causal L=256: 1.0303014319479331e-07
+  f causal L=257: 1.2144159278193456e-07
+  b causal L=127: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  b causal L=128: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  b causal L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f 17x31 plain: 5.7983933654526254e-08
+  f 17x31 causal: 9.105703968614876e-08
+  f 127x129 plain: 6.730768128959674e-08
+  f 127x129 causal: 7.52376385637632e-08
+  f 129x127 plain: 9.498855432776843e-08
+  f 129x127 causal: 7.567519377804643e-08
+  f 1x127 plain: 2.4555434421924538e-08
+  f 1x127 causal: 0.0
+  f 127x1 plain: 0.0
+  f 127x1 causal: 0.0
+  f 200x65 plain: 6.678679428939738e-08
+  f 200x65 causal: 8.248039717884126e-08
+  b 127x129 causal: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  b 129x127 causal: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  b 17x31 plain: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f diag-only L=129: 0.0
+  f band +-70 L=130: 9.097693791371153e-08
+  f band +-70 L=257: 8.847775026521454e-08
+  f alt-64-blocks L=256: 1.1296175345121284e-07
+  f head-dep L=130: EXC RuntimeError: The size of tensor a (4) must match the size of tensor b (130) at non-singleton dimension 2
+  f row3 masked L=130: 6.564672784536985e-08
+  b band +-70 L=130: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f gqa H=8 Hkv=2 L=129: EXC RuntimeError: The size of tensor a (8) must match the size of tensor b (2) at non-singleton dimension 1
+  f gqa H=8 Hkv=1 L=130: 1.0936394037597275e-07
+  b gqa H=8 Hkv=2 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f causal fp16 L=130: 0.0009765625
+  f causal bf16 L=130: 0.00390625
+  f causal D=16 L=129: 7.38047231108041e-08
+  b causal D=16 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f causal D=32 L=129: 6.871610117031857e-08
+  b causal D=32 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f causal D=96 L=129: 1.3877395804717807e-07
+  b causal D=96 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f causal D=128 L=129: 8.828811715044793e-08
+  b causal D=128 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  f causal D=256 L=129: 1.0135223638130242e-07
+  b causal D=256 L=129: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  score_mod relpos bias: 7.49552979406598e-08
+  f decode q=1 kv=129 causal: 0.0
+  f decode q=1 kv=129 plain: 2.411757497877698e-08
+  f decode q=3 kv=129 causal: 7.974358595674857e-08
+  f decode q=3 kv=129 plain: 2.1268173264199497e-08
+  f decode q=17 kv=129 causal: 8.375344040523203e-08
+  f decode q=17 kv=129 plain: 8.224175260251876e-08
+  b decode q=3 kv=129 causal: EXC RuntimeError: Can't call numpy() on Tensor that requires grad. Use tensor.detach().numpy() instead.
+  extreme std=30 causal: 0.016361277651881778
+  all-masked -> 0: 0.0
+non-passing: 16/56: ['b causal L=127', 'b causal L=128', 'b causal L=129', 'b 127x129 causal', 'b 129x127 causal', 'b 17x31 plain', 'f head-dep L=130', 'b band +-70 L=130', 'f gqa H=8 Hkv=2 L=129', 'b gqa H=8 Hkv=2 L=129', 'b causal D=16 L=129', 'b causal D=32 L=129', 'b causal D=96 L=129', 'b causal D=128 L=129', 'b causal D=256 L=129', 'b decode q=3 kv=129 causal']
+EXIT:0

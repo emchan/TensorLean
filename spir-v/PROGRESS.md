@@ -26,6 +26,12 @@ limit, not a gap); "not run" = path exists but the fixture/campaign has not been
 | B3 `split_kv=0` zeros | ✅ | ✅ | ✅ |
 | B4 KV overrun (`KV % Bc != 0`) | not run | ✅ scalar + cm2 | ✅ scalar only (cm2 not runnable on RADV) |
 | B5 `nek2>neq2` div0 UB | not run | ✅ reproducible `VK_ERROR_DEVICE_LOST` | UB present, no wedge (driver-specific) |
+| H1–H7 Triton tutorial (wave-2 audit) | n/a (no CUDA/Triton) | ✅ 7/7 (H6 compile-time OOM counted; H5 compile-time assert) | [SKIPPED] no CUDA |
+
+H-row detail: H1-H7 are in the *Triton fused-attention tutorial* (wave-2 audit, report
+`bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`, repro scripts `bugs-reproduced/repro/wave2/`,
+audited source `bugs-reproduced/vendor/triton/`); they are CUDA/Triton bugs, hence Intel/AMD
+n/a. First-principles explanations of every bug (A/B/H): `proof-first-principles.md`.
 
 Machine-specific capability notes: Intel = scalar FA only (no `VK_KHR_cooperative_matrix`);
 RTX 3060 = scalar + KHR cm1 + NV coopmat2 (cm2); AMD 780M = scalar + KHR cm1 (cm1 campaign

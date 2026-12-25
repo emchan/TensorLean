@@ -102,6 +102,7 @@ Bugs found so far (evidence: `FINDINGS.md`):
 | `BUGS.md` | confirmed-bug register: verification status, independent-finder links, proposed fixes, reproduction-kit results |
 | `bugs-reproduced/` | reproduction kit: per-bug tests + Dockerfile + container commands, NumPy repros (`repro/`), vendored audit report (`AUDIT-FINDINGS.md`), ggml probe kit (`kit/`) |
 | `BACKLOG.md` | ordered queue: proof items + attention-implementation audit (tiers 0–4) |
+| `proof-first-principles.md` | Feynman-style explanations: every bug's discovery, proof chain, fix + correctness argument |
 | `INVESTIGATION.md` | history / original gap analysis |
 | `references/` | shader sources, `.spv`/`.spvasm` evidence, instance JSONs (untracked) |
 | `verify/` | Task A: TensorLean proof build in Podman (untracked) |
