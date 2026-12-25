@@ -58,18 +58,21 @@ comprehensible + differentially testable), not by expected bug severity. Work do
 spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, two agents live).
 
 ### Tier 0 — cross-cutting (the engine for every tier)
+
+_Wave-2 agent running since 2026-12-24: Tier-1 items + Tier-2 remainder (triton tutorial,
+SDPA-math oracle, flash/cudnn disagreement harness, flex_attention) → `/home/opencode/attn-audit2/FINDINGS.md`._
 - [ ] Adversarial differential suite as reusable harness: NumPy reference + inputs {exp-overflow
       logits ±100, subnormals, seqlen tails 1/17/127/129, causal diagonal ±1, GQA group>1,
       all-masked rows, single-element rows} replayed against every backend we can stand up.
       Findings in any backend → minimize into this harness.
 
 ### Tier 1 — hours, local/CPU, tiny surface (start here)
-- [ ] **Triton fused-attention tutorial** (`python/tutorials/06-fused-attention.py`): single file,
+- [~] **Triton fused-attention tutorial** (`python/tutorials/06-fused-attention.py`): single file,
       FA2-style fwd+bwd, runnable on our RTX 3060 — full comprehension + differential vs torch
       SDPA math. Cheapest complete target.
 - [ ] **SageAttention quant-scale math** (NumPy-portable pass): quant/dequant round-trip, zero
       scales, scale broadcast, per-tile vs per-token — no CUDA needed for this slice.
-- [ ] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU): masks, causal, GQA,
+- [~] **PyTorch SDPA `MATH` backend vs independent NumPy reference** (CPU): masks, causal, GQA,
       tails — establishes the oracle for Tier 2 black-box tests.
 
 ### Tier 2 — RTX-runnable with wheels
@@ -98,11 +101,11 @@ spawn follow-up agents as capacity frees (CPU capped 80%, Task A build running, 
       int32 page-idx multiply) — needs a maintainer-account go-ahead; (b) the remaining Tier-0 adversarial harness (shared reference
       suite) from `/home/opencode/attn-audit/` -- the3 NumPy repros and the full
       audit report are now vendored in `bugs-reproduced/`.
-- [ ] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
+- [~] **PyTorch `FLASH_ATTENTION` + `CUDNN_ATTENTION` on RTX**: cross-backend disagreement
       harness (math vs flash vs cudnn vs efficient — disagreement = bug signal); cuDNN is
       black-box but API-level (paged KV, THD, sliding-window, sinks; docs note SM10x NaN caveat
       for `block_mask` with cuDNN < 9.26).
-- [ ] **`flex_attention`** (`score_mod`/`mask_mod`): mask-boundary codegen, causal diagonal,
+- [~] **`flex_attention`** (`score_mod`/`mask_mod`): mask-boundary codegen, causal diagonal,
       block-tail tiles — Inductor-generated code bugs.
 
 ### Tier 3 — large codebases: review + selective runs
