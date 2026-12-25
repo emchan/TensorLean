@@ -169,7 +169,8 @@ The user-facing question "which theorems identified which bug" deserves an exact
 answer, including where the honest answer is *none*. The Lean system
 (`spir-v/lean/SpirvFA/`, 19 modules, 246 theorem/lemma declarations, 0 `sorry`) was
 the discovery instrument for the **B-tier** bugs and a *certification* instrument for
-everything else. Per bug:
+everything else. Exact command lines and *measured* expected outputs for every check
+cited here and below: see **Per-bug verification** at the end of this document. Per bug:
 
 | Bug | Lean theorems in the chain | What the chain does |
 |---|---|---|
@@ -246,6 +247,95 @@ The honest accounting principle applied throughout this document: every number a
 is either *measured* (DB query, git log, file mtimes, device logs) or *labeled
 estimate with methodology*. Where a claim could not be measured, it says so — the
 same standard the bug register holds itself to.
+
+### 0.7 How valid is the PTX→SPIR-V mapping? Where it works, and where the honest gaps are
+
+The mapping (`PTX-TO-VULKAN-MAP.md`, tabulated in §0.1) is the load-bearing inherited
+assumption of the whole effort. Stating its validity precisely is not academic:
+**the bug list itself partitions along the mapping's validity boundary.**
+
+**Where the mapping is valid (validated by outcomes):**
+
+1. **The execution model transfers 1:1.** Grid/CTA/thread ↔ dispatch/workgroup/
+   invocation is the same computational shape — a finite grid of independent blocks,
+   each a finite lane set with barriers. Every indexing law in this project (Q/K/V
+   byte laws, the O cell law `row·HSV·ne1 + head·HSV + d`, loop bounds) was derived
+   in the mapped vocabulary and held on all three device stacks. `Cm2Instance.lean`
+   states its index-safety theorems directly in this vocabulary.
+2. **The obligation shape transfers.** The seven-obligation decomposition
+   (Goal / DataRaceFree / Termination / Structural / Functional / Tolerance)
+   enumerated identically for SPIR-V as for PTX, under the same hygiene rules
+   (no `sorry`, checked imports). B4's precondition became a theorem
+   (`cm2_columns_exceed_kv`) precisely because the probe shape — "write the loop
+   bound as a formula, the *intended* bound as a formula, diff them" — was inherited,
+   not reinvented.
+3. **Barrier semantics transfer conceptually at workgroup scope.** `bar.sync` ↔
+   `OpControlBarrier` is a true concept mapping; the `WGMem` layer in `Lanes.lean`
+   (`wgStore_not_yet_visible`, `wgBarrier_makes_visible`, `stageFill_barrier_reads`)
+   formalizes exactly the mapped concept. The concept survived; the formalization was
+   rebuilt (§0.1).
+4. **Subgroup ops transfer *when queried, not assumed*.** The warp↔subgroup line held
+   on NVIDIA (32) and AMD RADV, and its failure mode when *assumed* — Intel disables
+   subgroups (`disable_subgroups=true`) and takes the scalar path — is exactly why
+   the probe carries `--required-subgroup` and the `ScalarTuning` theorems exist.
+   The mapping's one conditional row is the reason that tooling exists.
+5. **The bug-class taxonomy transfers across ecosystems.** Bound/tail (A2 ↔ B4 ↔ H2
+   ↔ upstream DeepGEMM #524 / FA2 #3190), validation (A3 ↔ B3/B5/H7 ↔ FA2
+   #3257/#3097), precision contract (B1 ↔ H4 ↔ Triton #12226) — the same probes
+   found class instances in SageAttention, xFormers, ggml, the Triton tutorial, and
+   (via the upstream table) FlashAttention/DeepGEMM/Liger. See **Upstream analogues**
+   below.
+
+**Where the mapping breaks (honest gaps):**
+
+1. **Instruction semantics did not transfer — and that was the right call.**
+   `PtxSem.Semantics` was rebuilt as `SpirvFA`, not imported. PTX rounding/flush
+   modifiers (`.rn`, `.ftz`) have no SPIR-V counterpart; SPIR-V FP semantics depend
+   on capability + driver. The cm2 campaign confirmed this from the other direction:
+   the mission brief assumed an f32 O accumulator; spvasm showed
+   `%1842 = OpTypeCooperativeMatrixKHR %half … MatrixAccumulator` (f16). A mapping
+   that carried PTX tensor-core assumptions across would have predicted wrong.
+2. **MMA ≠ cooperative matrix: layouts do not transfer.** PTX `mma`/`wgmma`/`tcgen05`
+   have architecture-fixed fragment layouts; Vulkan coopmat layouts are
+   implementation-defined — so the physical lane mapping is kept opaque and only
+   algebraic properties are proved (`mulAddKHR_eq`, `fragRun_normalized`
+   offset-cancellation). The ≤2-ulp residuals that are "provably not any uniform
+   IEEE f16 reduction" are exactly the spec's "implementation-dependent order" — no
+   source-level mapping closes that gap; only measurement characterizes it.
+3. **Driver lowering is invisible to both models.** B2 lives below PTX *and* below
+   SPIR-V: ACO lowers `1/Lf` to an approximate reciprocal (~2^-13 relative,
+   systematically low). The mapping maps what code *says*, not what the machine
+   *does*. This is the mapping's largest honest gap, and B2 is its proof of
+   existence: unfindable by proof transfer, findable only by measurement (the
+   33-fixture `Lf` sweep).
+4. **UB consequences are device properties, not code properties.** B5 (`iq2/0`) is
+   UB in code on every stack; its *consequence* diverges (NVIDIA:
+   `VK_ERROR_DEVICE_LOST`; RADV: `VK_SUCCESS` + deterministic outputs). No mapping —
+   PTX or SPIR-V — predicts which stack wedges. The register entry was narrowed
+   accordingly rather than over-claiming.
+5. **The memory model was rebuilt, not mapped.** PTX's scoped model
+   (`.relaxed`/`.acq_rel`, proxy fences for async copies) vs Vulkan's (execution/
+   memory barriers, queue-family ownership): conceptually compatible at workgroup
+   scope, formally different. The `WGMem` layer proves the workgroup-scope fragment
+   from scratch; queue-family ownership and cross-queue sync are out of scope
+   (single-queue probe) — an honest open item.
+6. **What the mapping never provided** (`PTX-TO-VULKAN-MAP.md` §5 "Where Task A
+   outputs help (and do not)"): SPIR-V instruction semantics, descriptor/push-
+   constant binding proofs, emitted-binary evidence. All three were rebuilt in
+   Task B. The mapping's value is vocabulary + checklist + obligation shape.
+
+**Verdict.** The mapping is valid as *structure* — vocabulary, obligation shape,
+class taxonomy, process — and invalid as *semantics* — instruction meaning, FP
+rounding, fragment layout, memory model, UB consequences. The 17 bugs partition
+exactly along that line: B3/B4 (and audit-class A2/H2) were found by transferred
+structural argument; B1/B2/B5 required device measurement no mapping could have
+predicted. And the three bug classes with *no* upstream analogue (B2 driver
+lowering, H1 cache-key identity, H6 hardware-tier budget — see **Upstream
+analogues**) are precisely the classes the mapping could not have anticipated. The
+honest formulation: **the mapping transferred the questions, not the answers.** Every
+answer was re-derived from emitted binaries + live devices — which is why the method
+scales to new targets (the wave-2 Triton audit) without the mapping carrying false
+confidence.
 
 ---
 
@@ -1250,7 +1340,7 @@ match the backward's (which already guards strides).
 
 ## Cross-cutting: the bug classes, and why the method finds them
 
-Seventeen confirmed bugs (A1–A5, B1–B5, H1–H7) plus the S-notes collapse into **six
+Seventeen confirmed bugs (A1–A5, B1–B5, H1–H7) plus the S-notes collapse into **seven
 classes**, each with a standing probe in the audit checklist:
 
 | Class | Instances | The probe that finds it |
@@ -1260,6 +1350,7 @@ classes**, each with a standing probe in the audit checklist:
 | **Precision contract** | B1, B2, H4 | "At which precision is each mathematical quantity computed, and does the contract match the implementation?" (forward-vs-backward asymmetry is the tell) |
 | **Domain / validation** | A3, B3, B5, H7 | "What inputs does the public API accept, and which of them produce silent wrongness?" (every documented precondition needs a runtime guard) |
 | **Identity / cache key** | H1 | "Is the cache key a *complete* invariant of the compiled kernel?" (every branching `constexpr` must be in the key) |
+| **Stride / view math** | A4 | "Enumerate every view→stride derivation against the tensor's *actual* layout" (hand-rolled stride math on views is where A4 and upstream FlashInfer #11240/#11242/#11243 live) |
 | **Spec-UB** | A5, B5 | "Which operations are UB for *some* legal input, even if production never sends it?" (UB is a property of the code, not of the caller) |
 
 Three meta-lessons the record supports:
@@ -1280,6 +1371,89 @@ Three meta-lessons the record supports:
    correctness." That is why each fix's correctness proof is a one-paragraph argument
    plus a mechanical re-run of the probe that found the bug — not a hope.
 
+## Upstream analogues: the closest TensorLean bug to each new bug
+
+This project's bugs were found largely through the same lens that produced
+TensorLean's own 78-bug table (root `README.md`, "Correctness Bugs Found by
+TensorLean", merged from upstream `TensorLean/TensorLean`). Mapping each new bug to
+its closest upstream analogue serves two purposes: (1) **cross-check** — when a
+mechanism recurs across ecosystems, the class is real and the probe that finds it is
+validated; (2) **gap analysis** — new-bug classes with *no* upstream analogue mark
+where this hunt went beyond the inherited corpus. Upstream issue numbers cite the
+merged table; all were re-verified against it on 2026-12-25.
+
+| New bug | Class | Closest upstream analogue(s) | Mechanism match |
+|---|---|---|---|
+| **A1** fully-masked rows attend to all keys | Mask constant | Liger #1660 (NaN when a row's first logit block is all `-inf`); FA2 #3191 (NaN/inf in masked-key rows at degenerate scale) | Class match — degenerate-row semantics; no upstream bug shares the identical "-1e6 cancels" mechanism |
+| **A2** causal OOB `k_scale` load | Bound/tail | DeepGEMM #524 (reads past `kv_sf` when `seq_len_kv % 4 != 0`); FA2 #3190 (LSE stored past end when not a block multiple); FA2 #3075 (attends past sequence end) | Exact — ragged dimension vs block size → OOB |
+| **A3** missing `qo_len == kv_len` validation | Validation | FA2 #3257 (checks `seqlen_q <= seqlen_k` instead of `seqlen_knew <= seqlen_k` — wrong predicate); FA2 #3097 (`cache_batch_idx` length unchecked) | Exact — validation gap |
+| **A4** `unbind` dim=-1 stride | Stride/view | FlashInfer #11240 (width used as row stride on sliced views); #11242 (ignores 3-D batch stride); #11243 (head stride `>>2` without alignment check) | Exact — hand-rolled stride math on views |
+| **A5** undefined masked lanes + missing epsilon | Spec-UB | FA2 #3191 (NaN when `softmax_scale` non-positive or below ~8.15e-39) | Partial — the epsilon part matches; the undefined-lane UB part has no upstream analogue |
+| **B1** f16 store on the "f32acc" path | Precision contract | Triton #12226 (E8M0-scale FP16 under/overflow) | Class match only — no upstream bug shares the identical "declared type ≠ stored precision" mechanism; the `Tolerance` obligation is designed to catch this class, and the ggml Vulkan path was outside the upstream corpus |
+| **B2** approximate-reciprocal lowering | Driver lowering | **none** | No analogue — all 78 upstream bugs are source-level; B2 lives in ACO codegen, below PTX *and* SPIR-V semantics (§0.7 gap 3). Only measurement finds it. |
+| **B3** `split_kv=0` → silent zeros | Domain | FA2 #3267 (invalid `grid.x == 0` launch when `seqlen_q == 0`); FA3 #3278 (`seqlen_k == 0` unhandled); FA2 #3243 (combine no-op when `num_splits == 1`) | Exact — degenerate config → silent wrongness |
+| **B4** KV overrun when `KV % Bc != 0` | Bound/tail | DeepGEMM #524; FA2 #3190; FA3 #3269/#3266 (`ceil_div` overflow near 2^31) | Exact — best analogue in the set (#524: ragged dimension → OOB read, same shape) |
+| **B5** `nek2 > neq2` → `iq2/0` UB | Spec-UB / div0 | FA3 #3184 (div-by-zero when no batch has a key); FA2 #3279 (`head_dim == 0` bypasses check → UB) | Exact mechanism; the *consequence divergence* (NVIDIA wedges, RADV doesn't) has no upstream analogue |
+| **H1** autotune cache key omits `STAGE` | Identity/cache key | **none** in the 78-table (independently corroborated by triton PR #12495, which is not in the table) | New class |
+| **H2** unmasked epilogue store → OOB + head aliasing | Bound/tail | FA2 #3190 (unmasked tail store past end); DeepGEMM #514 (partial last M-block written into the *next* group's rows — cross-block aliasing) | Exact — H2's head-`h` OOB rows landing on head `h+1` is the same aliasing mechanism as #514 |
+| **H3** `-1e6` mask constant | Mask constant | Same as A1 (Liger #1660, FA2 #3191) | Class match — cross-codebase recurrence: the same wrong constant in two independent codebases |
+| **H4** backward pre-scales K in fp16 | Precision contract | Triton #12226 | Partial — the forward/backward asymmetry (same quantity scaled at two precisions) has no exact analogue |
+| **H5** `HEAD_DIM=16` claimed but infeasible | Support matrix | FA3 #3014 (head dim not in the supported set → silent corruption); FA2 #3279 (`head_dim == 0` bypasses host check) | Exact — declared support ≠ feasible support |
+| **H6** `NUM_STAGES=5` hardcoded → OOR on consumer | Hardware-tier budget | **none** | New class — the upstream corpus is datacenter-heavy (FA4's SM90/SM100 entries); consumer-only bugs are invisible in their CI. The absence of an analogue is itself informative. |
+| **H7** forward accepts invalid input | Validation | FA2 #3097; FA2 #3257; FA3 #3236 (backward ignores `seqused`) | Exact — validation class |
+
+**Tally**: 9 exact mechanism matches (A2, A3, A4, B3, B4, B5, H2, H5, H7), 5 class
+matches (A1, A5, B1, H3, H4), 3 with no analogue (B2, H1, H6). The three
+no-analogue classes are exactly the ones §0.7 predicts the mapping could not cover:
+driver lowering (below source), cache-key identity (an infrastructure concern, not a
+kernel concern), hardware-tier budget (an ecosystem-shape concern). Class recurrence
+across ecosystems is evidence the probes work; the three novel classes are evidence
+the hunt went beyond the inherited corpus.
+
+## Per-bug verification: exact command lines and expected output
+
+Every expected output below was **measured** on this host (2026-12-25, container
+`tensorlean-verify`, Lean 4.34.1 commit 5045d005), not recalled. The check file is
+tracked: `spir-v/lean/checks.lean`; the full captured output is kept at
+`spir-v/artifacts/lean-checks-20261225T194058Z.log` (81 lines; `spir-v/artifacts/`
+is gitignored by convention — heavy evidence lives outside git).
+
+**Project level:**
+
+| What | Command | Expected output (measured) |
+|---|---|---|
+| Full Lean build | `./spir-v/run_spirvfa_lean_build_in_podman.sh` | log ends `Build completed successfully (22 jobs).` + `SPIRVFA_BUILD_OK` (e.g. `artifacts/spirvfa-build-20261224T224554Z.log`; re-measured on branch `working`, 2026-12-25) |
+| 0-`sorry` hygiene | `grep -rn "\bsorry\b" spir-v/lean --include="*.lean" \| grep -v "sorryAx\|-- sorry" \| wc -l` | `0` |
+| All cited theorems | `podman exec tensorlean-verify bash -lc 'source /root/.elan/env; export PATH=/root/.elan/bin:$PATH; rm -rf /tmp/sv; cp -r /src/spir-v/lean /tmp/sv; cd /tmp/sv; lake build; lake env lean checks.lean'` | `Build completed successfully (22 jobs).` then 16 `#check` types + 16 axiom lists (81 lines; artifact above) |
+
+**Per bug:**
+
+| Bug | Command | Expected output (measured 2026-12-25) |
+|---|---|---|
+| **B1** | `lake env lean checks.lean` (B1 block) | 4 types `Run <instance> <row> = RunModel <row>`; each axiom list `[propext, Classical.choice, Quot.sound, SpirvFA.<name>._native.native_decide.ax_1_1]`; `RunModel_eq_SpecFA_concrete` additionally depends on the native-decide axioms of its two helpers (`rat_one_ne_zero`, `two_ne_zero`) |
+| **B2** | — (honest gap: no closed theorem) | The RNE expectation is *defined* by exact-`Rat` semantics (`ASSUMPTIONS.md` §5); the device deviation is *characterized* by the 33-fixture sweep (`run_amd_radv_b2_sweep_in_podman.sh` → FINDINGS §8.13), not proved. Open obligation: `RunFP`/tolerance |
+| **B3** | `lake env lean checks.lean` (B3 block) | `whole_module_degenerate_done : … run 20000 moduleInstrs … = some true`; axioms `[propext, Classical.choice, Quot.sound, <name>._native.native_decide.ax_1_1]` |
+| **B4** | `lake env lean checks.lean` (B4 block) | `cm2_columns_exceed_kv : ∀ kv, kv % 64 ≠ 0 → (kv + 63) / 64 * 64 > kv` and its exact twin; axioms `[propext, Quot.sound]` only — no `Classical.choice`, no native-decide axiom (lightest footprint of the set) |
+| **B5** | — (no Lean command exists) | The model's integer semantics are total/exact (`ASSUMPTIONS.md` §5), so the model *cannot exhibit* div-by-zero UB; verification is device-only (`live/out/div0_ub.log`: NVIDIA wedges, RADV returns `VK_SUCCESS` + deterministic outputs) |
+| **A1–A5** | — (no Lean theorems participate in discovery) | `bugs-reproduced/run_all.sh` → exit code = number of reproduced bugs (0 = nothing reproduced; 98 = test error); per-bug scripts `test1`–`test5` |
+| **H1–H7** | — (no Lean theorems) | `bugs-reproduced/repro/wave2/` scripts + forced-config repros (per-bug commands in the §H entries) |
+
+**Trust-footprint note (measured, not assumed).** Each `native_decide`-based theorem
+carries exactly one auto-generated axiom `SpirvFA.<name>._native.native_decide.ax_1_1`
+— Lean's trust anchor for native Bool evaluation (the same anchor Task A's
+`verify.py` accepts). `Classical.choice` dependence varies by proof, not by
+mechanism: present for the B1 family, `RunModel_eq_SpecFA_concrete`,
+`whole_module_degenerate_done`, `butterfly8_sums_all`, `stageFill_barrier_reads`,
+`mulAddKHR_eq`, `fragRun_normalized`; **absent** for `wgStore_not_yet_visible`,
+`wgBarrier_makes_visible`, `cm2_columns_*`, `coopMatOp_opcodes_modelled`.
+`stageFill_barrier_reads`, `mulAddKHR_eq`, `fragRun_normalized` carry **no**
+native-decide axiom (their proofs do not route through native evaluation);
+`cm2_sites_all_modelled` depends on **no axioms at all**. The "0 sorry" claim is
+source-level completeness; these lists make the remaining trust explicit rather than
+hidden.
+
 *Document generated 2026-12-24. Bug IDs, evidence paths, and status labels match
 `BUGS.md`; wave-2 audit report: `bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`; wave-1:
-`bugs-reproduced/AUDIT-FINDINGS.md`.*
+`bugs-reproduced/AUDIT-FINDINGS.md`. Revised 2026-12-25: added §0.7 (mapping-validity
+assessment), the Upstream analogues table, and the Per-bug verification command table;
+cross-cutting class table gains the Stride/view class (A4).*
