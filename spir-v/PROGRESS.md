@@ -1,10 +1,36 @@
-# Task B progress (ggml Vulkan flash-attention correctness on this machine)
+# Task B progress (ggml Vulkan flash-attention correctness, cross-machine)
 
 ## Scope / constraints
 - Work for Task B stays in `spir-v/` (no repo changes outside `spir-v/` and `verify/`).
 - Target hardware (this machine, from `spir-v/references/gpu-vulkan/host-gpu-probe.txt`):
   - Intel UHD Graphics 630 (`8086:3e98`, i915, `/dev/dri/renderD128`, Intel Vulkan ICD API `1.4.318`)
   - NVIDIA GeForce RTX 3060 GA106 Lite Hash Rate (`10de:2504`, nvidia, `/dev/dri/renderD129`, NVIDIA Vulkan ICD API `1.4.357`, driver `620.73.04`)
+- Third machine (user-operated, no direct session access): AMD Radeon 780M (RADV PHOENIX /
+  GFX1103) — host Mesa 25.2.8, container Mesa 23.2.1; verified via commits `ed28e4b`/`45b0fb8`
+  and `spir-v/run_amd_radv_followup_in_podman.sh`.
+
+## Cross-machine bug status matrix (as of 2026-12-24)
+Evidence per cell: `spir-v/BUGS.md` (register), `spir-v/bugs-reproduced/README.md` (kit runs),
+`spir-v/FINDINGS.md` (campaign logs). "n/a" = no execution path on that machine (platform
+limit, not a gap); "not run" = path exists but the fixture/campaign has not been run there.
+
+| Bug | Intel UHD 630 (Mesa 25.2.8) | NVIDIA RTX 3060 (620.73.04) | AMD Radeon 780M (RADV, Mesa 23.2.1 + 25.2.8) |
+|---|---|---|---|
+| A1 Sage masked-row leak | n/a (no CUDA/Triton) | ✅ 2/2 | [SKIPPED] no CUDA |
+| A2 Sage causal OOB `k_scale` | n/a | ✅ 1/1 | [SKIPPED] no CUDA |
+| A3 Sage varlen causal validation | n/a | ✅ 1/1 | [SKIPPED] no CUDA |
+| A4 xFormers `unbind` strides (CPU) | ✅ 3/3 (CPU) | ✅ 3/3 (CPU) | ✅ 3/3 (CPU) |
+| A5 Sage quant-scale 0/0 | n/a | ✅ A5a (A5b not triggered) | [SKIPPED] no CUDA |
+| B1 f16-store on f32 path | ✅ | ✅ | ✅ |
+| B2 `Lfrcp` rounding anomaly | ✅ | ✅ | ✅ (both Mesa versions) |
+| B3 `split_kv=0` zeros | ✅ | ✅ | ✅ |
+| B4 KV overrun (`KV % Bc != 0`) | not run | ✅ scalar + cm2 | ✅ scalar only (cm2 not runnable on RADV) |
+| B5 `nek2>neq2` div0 UB | not run | ✅ reproducible `VK_ERROR_DEVICE_LOST` | UB present, no wedge (driver-specific) |
+
+Machine-specific capability notes: Intel = scalar FA only (no `VK_KHR_cooperative_matrix`);
+RTX 3060 = scalar + KHR cm1 + NV coopmat2 (cm2); AMD 780M = scalar + KHR cm1 (cm1 campaign
+open, see BACKLOG §B), no NV coopmat2. The cm2 campaign, Q8/batch/twin-fixture evidence and
+the Lean proofs are all RTX-3060-hosted; RADV results come from the user's machine.
 
 ## Current status (snapshot)
 
