@@ -73,7 +73,7 @@ The model never assumes hardware behaviour it has not measured. Three layers pin
    (`Br`, `Bc`, `HSK/HSV`, `D_split`, ...) per device. The per-device spec-constant
    overrides are *machine-checked against the formalized ggml tuner*
    (`ScalarTuning.nvidiaScalar_spec_overrides_match_ggml`, `Instances.intel_matches_
-   frozen_constants` / `nvidia_matches_frozen_constants`) — so "what does the tuner
+   frozen_constants` / `Instances.nvidia_head_dims_match`) — so "what does the tuner
    compute for this GPU" is a theorem, not a reading of source.
 3. **Emitted-binary facts as the ground truth**: the model's input is the actual
    `flash_attn.spv` — magic, version, capability list, decoration codes (SpecId/
@@ -167,7 +167,7 @@ that the next stage checks:
 
 The user-facing question "which theorems identified which bug" deserves an exact
 answer, including where the honest answer is *none*. The Lean system
-(`spir-v/lean/SpirvFA/`, 19 modules, 246 theorem/lemma declarations, 0 `sorry`) was
+(`spir-v/lean/SpirvFA/`, 20 modules, 276 theorem/lemma declarations, 0 `sorry`) was
 the discovery instrument for the **B-tier** bugs and a *certification* instrument for
 everything else. Exact command lines and *measured* expected outputs for every check
 cited here and below: see **Per-bug verification** at the end of this document. Per bug:
@@ -222,21 +222,20 @@ All figures below are read from the local OpenCode session DB
 (`~/.local/share/opencode/opencode.db`, queried read-only) and `git log` — not from
 memory:
 
-- **Calendar span**: 2026-12-21 04:47 → 2026-12-25 09:26 UTC (≈4.2 days wall
-  clock). Active work days: 12-21, 12-22, 12-24, 12-25 (12-23 idle).
-- **Sessions**: 13 agent sessions, 3,441 messages, 24.9 MB of stored transcript
-  (reasoning + text + tool parts). The main session alone holds 2,524 messages /
+- **Calendar span**: 2026-12-21 04:47 → 2026-12-26 (this revision; ≈5 days wall
+  clock). Active work days: 12-21, 12-22, 12-24, 12-25, 12-26 (12-23 idle).
+- **Sessions**: 13 agent sessions, 3,620 messages, 27.4 MB of stored transcript
+  (reasoning + text + tool parts). The main session alone holds 2,703 messages /
   16.5 MB; the wave-1 audit agent ran 278 messages over 5.7 h on 12-24; the RTX
   cm2-modeling agent 186 messages / 3.0 h; wave-2 audit 132 messages / 1.5 h.
-- **Git**: 44 commits total; the bug-hunt sprint is 12-24 (24 commits) plus the
-  pending 12-25 work. (Repo history starts 11-19 with upstream-table additions —
+- **Git**: 49 commits total; the bug-hunt sprint is 12-24 (25 commits), 12-25 (4), and
+  12-26 (this revision). (Repo history starts 11-19 with upstream-table additions —
   pre-sprint.)
-- **Tokens**: per-message token counts are *not persisted* in the local DB, so exact
-  billing tokens are not recoverable here. Order-of-magnitude estimate with stated
-  methodology: 24.9 MB of stored content ≈ **~6 M tokens** at ~4 bytes/token; *input*
-  tokens (context re-read on every call) multiply this by the average context
-  repetition factor — plausibly 10⁷–10⁸ cumulative. Label: **estimate**, methodology
-  stated, not measured.
+- **Tokens**: per-message counts are *not persisted*, but per-session counts
+  are (`session_v2.tokens_input/output/reasoning`): current totals **44.6 M input /
+  1.4 M output / 3.9 M reasoning** tokens. The input figure (main session alone:
+  40.9 M) reflects context re-read on every call. Label: *measured* from the DB at
+  session level; per-message granularity remains unavailable.
 - **Environment constraints that shaped the schedule**: CPU capped at 80 % max
   frequency (3,680,000 kHz × 6 policies), 64 GiB swap + zswap for the heavy Lean/
   Triton builds, Podman containers for reproducible toolchains. The cap is why the
@@ -726,9 +725,9 @@ reality match the contract that downstream code already relies on.
 
 **How it was found.** The bit-faithful model predicted every output cell with RNE
 (round-to-nearest-even) semantics; the device agreed on 19/22 campaign rows and
-disagreed on 3 by exactly one f16 ULP in a specific pattern: the model's predicted
+disagreed on 3 (the `[0, -2]` score rows `neg`/`negswap`/`negv21`) by one to two f16 ULPs in a specific pattern: the model's predicted
 `1/Lf` for `Lf = 1048.576`-ish intermediates was RNE-correct, the device's was
-**RTZ-like** (`0.1039428711` vs RNE `0.1040649414`). A one-ULP disagreement that is
+**RTZ-like** (`0.1039428711` vs RNE `0.1040649414`). A one-to-two-ULP disagreement that is
 *systematic* (same direction, same site) is not noise — it is a rounding-mode
 anomaly at one instruction site: the `OpFConvert %half` of the reciprocal.
 
@@ -1020,8 +1019,9 @@ second GPU and adds the deterministic forced-cache repro.
 
 ### H2. `N_CTX % BLOCK_M != 0` → OOB writes + head/batch aliasing + fake-key dilution
 
-**How it was found.** The tutorial's forward epilogue stores the output tile with an
-**unmasked** `tl.store` to the flat descriptor (`:243-244`). When `N_CTX` is not a
+**How it was found.** The tutorial's forward epilogue stores the LSE row and the output
+tile with **unmasked** stores (`:244-245`: `tl.store(m_ptrs, m_i)` and `desc_o.store`).
+When `N_CTX` is not a
 multiple of `BLOCK_M`, the last M-tile is partial; the unmasked store writes the full
 tile, i.e. rows past the end of the `M` tensor. We found it by asking the only question
 that matters for a tile store: *what masks the store?* Nothing does. Then we measured
@@ -1029,17 +1029,18 @@ the consequence three ways (guard floats around the output buffer, head-pair ali
 batch aliasing) and all three reproduced.
 
 **Chain of proof.**
-1. **Code**: `:243-244` — epilogue `tl.store(M_desc, ...)` with no `offs_m < N_CTX`
-   mask; the flat descriptor has no per-head/per-batch bounds either.
+1. **Code**: `:244-245` — epilogue `tl.store(m_ptrs, m_i)` (LSE, `:244`) and
+   `desc_o.store([qo_offset_y, 0], acc)` (output, `:245`), neither masked with
+   `offs_m < N_CTX`; the descriptor store has no per-head/per-batch bounds either.
 2. **Mechanism 1 (OOB writes)**: with a guard band of floats around the output buffer,
    we counted **458 guard floats overwritten** across 5 seqlens (re-executed here:
    `test_triton_tutorial.py tails` writes past the tensor for every
    `N_CTX % BLOCK_M != 0` shape).
 3. **Mechanism 2 (head/batch aliasing)**: the flat descriptor maps `(head, batch, m)`
    linearly, so head `h`'s OOB rows land on head `h+1`'s first rows (H=2 causal: rows
-   0–27 wrong, err **1.446** = exactly the `64−(100−64)` tail-row count — the error
-   magnitude *predicts* the tail length, which is the fingerprint of aliasing, not of
-   numerical noise).
+   0–27 wrong — exactly the `64−(100−64) = 28` tail rows predicted — with max err
+   **1.446**; the wrong-row *count* matching the tail length is the fingerprint of
+   aliasing, not of numerical noise).
 4. **Mechanism 3 (fake-key dilution)**: non-causal STAGE-3 dilutes the softmax with
    zero-filled/aliased fake keys (err 0.04–0.34) — the masked-out tail columns are not
    actually masked, they are *aliased garbage* that participates in the softmax
@@ -1063,9 +1064,10 @@ unmasked store is an oversight, not a design choice.
 
 **Proposed fix** (ours):
 ```python
-# forward epilogue (:243-244): mask the store to the logical extent
-tl.store(M_desc + offs_m[:, None] * stride + ..., acc,
-         mask=(offs_m[:, None] < N_CTX) & ...)
+# forward epilogue (:244-245): bound both stores to the logical extent
+tl.store(m_ptrs, m_i, mask=offs_m < N_CTX)   # LSE: mask the partial M-tile
+# output store: shape desc_o to the exact extent (or mask acc) so rows >= N_CTX
+# are never written -- a descriptor store has no mask argument of its own
 ```
 plus a host-side `assert N_CTX % BLOCK_M == 0` (or pad N_CTX up to a multiple of
 `BLOCK_M` before dispatch) as a belt-and-braces bound, and mask the fake-key columns in
@@ -1456,4 +1458,7 @@ hidden.
 `BUGS.md`; wave-2 audit report: `bugs-reproduced/AUDIT-FINDINGS-WAVE2.md`; wave-1:
 `bugs-reproduced/AUDIT-FINDINGS.md`. Revised 2026-12-25: added §0.7 (mapping-validity
 assessment), the Upstream analogues table, and the Per-bug verification command table;
-cross-cutting class table gains the Stride/view class (A4).*
+cross-cutting class table gains the Stride/view class (A4). Revised 2026-12-26:
+accuracy pass — B2 ULP count (1 → 1–2, per FINDINGS §8.x), H2 epilogue citation and
+symbols (`:244-245`, `m_ptrs`/`desc_o.store`), §0.2 theorem name, §0.6 figures and
+session-level token totals, module/theorem counts (20 modules / 276 declarations).*
