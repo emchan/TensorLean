@@ -488,7 +488,10 @@ Source: `triton-lang/triton` `python/tutorials/06-fused-attention.py` (file hist
 repro scripts (path-patched to be repo-relative): `bugs-reproduced/repro/wave2/`;
 captured result logs: `bugs-reproduced/repro/wave2/logs/`. **All seven H-bugs below
 were independently re-executed by the session on this host's RTX 3060 before
-registration** (not taken on the audit agent's word).
+registration** (not taken on the audit agent's word), and **re-executed a second time
+on 2026-12-26** (full log: `repro/wave2/logs/independent-verification-20261226.log`;
+every value matched the registered numbers exactly, and the vendored repo-relative
+copies of the repro scripts were spot-checked to run from this repo).
 
 ### H1 (= BUG-1, HIGH) — autotune cache key omits `STAGE` → causal fwd silently wrong after a non-causal autotune — **CONFIRMED · REPRODUCED**
 `06-fused-attention.py:174`: `key=["N_CTX","HEAD_DIM","FP8_OUTPUT","warp_specialize"]` — no

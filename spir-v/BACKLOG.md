@@ -34,10 +34,11 @@ exploration/audit dimension and cross-links.
 
 ## B. Live/GPU bug-hunt follow-ups
 
-- [~] cm2 tensor-path campaigns (background agent): `--repeat` races, canary OOB, N/Bc/Br tails
-      (N not multiple of 64), GQA_TOK, split_kv degenerates, Q8_0 KV through the cm2
-      buffer_reference decode path, cm2-vs-scalar numeric divergence (f32 vs f16 accumulate, clamp,
-      Ldiag).
+- [x] cm2 tensor-path campaigns (2026-12-24/25, background agent): complete — Q8_0 decode
+      bit-identical over 64 KiB, `--repeat`/canary/N-tail clean (`FLAKY=0`), split_kv=0 silent
+      zeros reproduced, batch2 model-bit-exact, cm2-vs-scalar divergence characterized (f16
+      accumulate + full-f32 stores); yielded **B4/B5** (register + fixes in `BUGS.md` §F).
+      GQA_TOK>1 folded path recorded as not-attempted (genuinely expensive, not skipped).
 - [x] scalar campaigns: numeric (19/22 RNE model), async `FLAKY=0`, shapes, Q8_0 30/30 bit-exact
       (FINDINGS.md).
 - [x] AMD Radeon 780M (RADV) follow-up (2026-12-24): scalar B1-B4 reproduced (B4 twins
