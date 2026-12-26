@@ -14,3 +14,4 @@ import SpirvFA.CoopMatBridge
 import SpirvFA.Cm2Instance
 import SpirvFA.Lanes
 import SpirvFA.MainBody
+import SpirvFA.AuditClasses

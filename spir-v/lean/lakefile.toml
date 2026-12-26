@@ -2,6 +2,16 @@ name = "SpirvFA"
 version = "0.1.0"
 defaultTargets = ["SpirvFA"]
 
+# Mathlib pinned to the release whose own `lean-toolchain` is exactly
+# `leanprover/lean4:v4.34.1` (same as this project's pin) -- so the pre-built
+# olean cache (`lake exe cache get`) is a hit and no toolchain switch is needed.
+# Transitive pins (batteries/aesop/...) are resolved by `lake update` and frozen
+# in the committed `lake-manifest.json`.
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.34.1"
+
 [[lean_lib]]
 name = "SpirvFA"
 globs = ["SpirvFA", "SpirvFA.+"]
