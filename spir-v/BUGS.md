@@ -134,7 +134,7 @@ round-trip ≤ scale/2.
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
   ggml push uses `split_kv = 1`; not a production bug, a silent-corruption trap.
 
-### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths; AMD 780M scalar)**
+### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths; AMD 780M scalar + cm1)**
 - The KV column loop rounds up to a whole `Bc` tile (`end_j = CEIL_DIV(min(KV,
   split_kv), Bc)`), so with `KV_bounds_check` off (the audited instances) the shader
   reads **K/V rows beyond the logical KV tensor**. Twin fixtures `kv100`/`kv100z`
@@ -154,6 +154,14 @@ round-trip ≤ scale/2.
   only the scalar path was confirmed there. Evidence: `FINDINGS.md` §8.12,
   `spir-v/run_amd_radv_followup_in_podman.sh`.
 
+- **AMD 780M cm1 check (2026-12-25)**: **CONFIRMED on FA_COOPMAT1, both
+  modules** — over-read occurs precisely when `KV % Bc != 0` (non-flip Bc=64:
+  kv96/100/113 K+V over-read, kv64/128 clean; flip Bc=32: kv100/113 over-read,
+  kv64/96/128 clean), and `Clamp=1` controls suppress it in both modules.
+  Production couples `Clamp = !state.aligned`, so exposure is probe-level only,
+  same as scalar. Evidence: `FINDINGS.md` §8.14,
+  `spir-v/run_amd_radv_cm1_campaign_in_podman.sh`.
+
 ### B5. `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060); UB not reproduced on AMD RADV 780M**
 - A push with `nek2 > neq2` drives `rk2 = neq2 / nek2` to **0**, so the subsequent
   `iq2 / rk2` is division-by-zero UB → the device is lost, reproducibly (evidence
@@ -167,6 +175,12 @@ round-trip ≤ scale/2.
   (`0.125` for nek2/nek3, `0.028564453125` for nev2/nev3). The divide is still
   UB without a guard, but the wedge is driver-specific, not universal.
   Evidence: `FINDINGS.md` §8.12, `spir-v/run_amd_radv_followup_in_podman.sh`.
+
+- **AMD 780M cm1 cross-check (2026-12-25)**: same malformed pushes on the cm1
+  SPVs (nf and flip): rc=0, bitwise deterministic, no device loss, no hang —
+  nf nek→0x3d800000 / nev→0x0, flip nek→0x3d7ff6b8 / nev→0x0. Same class as
+  scalar on RADV: the UB is present but does not wedge this driver.
+  Evidence: `FINDINGS.md` §8.14, `spir-v/run_amd_radv_cm1_campaign_in_podman.sh`.
 
 ### Clean campaigns (no bug)
 Async ordering (300 re-dispatches ×2 GPUs, `FLAKY=0`); OOB canary clean + `global_row < N`
@@ -223,6 +237,13 @@ reference-vs-implementation idea without the Lean.
       torch+CUDA wheel install is accepted (Tier 2 of `BACKLOG.md`).
 - [ ] File upstream issues for unreported findings (A6, A3, and B1/B3 to ggml) —
       needs maintainer-account go-ahead.
+- [ ] File upstream Mesa/RADV issue: **client segfault instead of clean rejection for SPVs
+      requiring unadvertised device extensions** — Mesa 23.2.1 crashes on every KHR-coopmat
+      SPV on GFX1103 (advertises zero coop extensions; 96/96 rc=139, dmesg segfault in
+      `libvulkan_radeon.so` at +0x40); same signature on Mesa 25.2.8 for NV-cm2 SPVs
+      (extensions genuinely absent there). Expected: `VK_ERROR_FEATURE_NOT_PRESENT` /
+      validation error, not SIGSEGV. Evidence: `FINDINGS.md` §8.14 item 6. Needs
+      maintainer-account go-ahead.
 - [x] NumPy repros + `outputs.txt` vendored into `bugs-reproduced/repro/` and the
       full audit report into `bugs-reproduced/AUDIT-FINDINGS.md` (2026-12-24).
       [ ] Still open: the rest of the Tier-0 adversarial harness (the shared

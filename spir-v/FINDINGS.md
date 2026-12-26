@@ -1034,3 +1034,85 @@ reciprocal + RNE conversion; sharp threshold, both Mesa versions). #3 (scalar
 production shapes) → partially covered by the real-ggml matrix (KV up to 4096,
 masks, GQA, SWA, tails, quant) at tolerance level. #1 (cm2 unreachable) and
 #5 (B5 semantics unmodeled) unchanged.
+
+### 8.14 780M cm1 bit-exact campaign — FA_COOPMAT1 B4/B5/Q8/tails verified; RADV client-crash finding (2026-12-25)
+
+Runner: `spir-v/run_amd_radv_cm1_campaign_in_podman.sh` (GPU-idle gate, `MESA=23|25`);
+fixtures: `spir-v/live/mkcm1fixtures.py` (48 cases; canon anchor byte-verified against
+the 2026-12-24 `/tmp/opencode/amd-hunt/cm1try` device output); analyzer:
+`spir-v/live/cm1_analyze.py` (re-runnable on saved outputs). Corpus SPVs
+(`flash_attn_f32_f16_cm1.spv`, `flash_attn_f32_f16_flip_cm1.spv`) used as-is;
+ggml compiles GLSL→SPIR-V at runtime, so equivalence is behavioral, not byte-level.
+Q8_0 on cm1 needs no new SPV: `FaTypeK/V` are spec constants (12/13) and
+`USE_DECODE_K` is a runtime switch, so spec 12/13=8, 14/15=34 on the f16 SPV
+exercises the dequant path.
+
+**1. Layout model fully confirmed on device (Mesa 25.2.8, GPU idle).**
+`canon_nf` reproduced the golden **0x3e46c000** (0.194091796875) on all 3 runs
+(passes 1+2 and the final canary run). This validates, end to end: push-struct
+order (from `ggml-vulkan-push-constants.h`), element-count stride semantics
+(`nbk1/type_size`: f16→HSK=64, Q8_0→HSK/32=2), token-major K/V layout, Q f32
+row addressing, and the production spec constants (WG=256, row_split=4,
+subgroup=64 on 780M). All 48 cases ran 2× with **bitwise determinism**
+(`DET` everywhere), canary clean (`CANARY_DIRTY_BEYOND=0` at every logical O
+size: 256/16384/288/65536 B), no hangs, zero device loss.
+
+**2. B4 (KV overrun) confirmed on FA_COOPMAT1, both modules, exact mechanism.**
+Over-read occurs precisely when `KV % Bc != 0` (`end_j = CEIL_DIV(KV, Bc)`
+round-up + unbounded `fa_kv_index` with `Clamp=0`), identical to FA_SCALAR/
+FA_COOPMAT2:
+- non-flip (Bc=64): `kv96/100/113` → K+V over-read YES (e.g. kv100:
+  z=0x3dcb6000, mK=0x00000000, mV=0x3fcc2000); `kv64/128` (Bc multiples)
+  → clean, all twins identical.
+- flip (Bc=32): `kv100/113` → K+V over-read YES; `kv64/96/128` → clean.
+- **Clamp=1 controls suppress the over-read in both modules** (`clamp1 mK ==
+  clamp1 z`, and `clamp1 z != clamp0 z`), proving the bounds check is the
+  switch. Production couples `Clamp = !state.aligned` (ggml-vulkan.cpp:1585),
+  so ragged KV never reaches the unchecked path in production — probe-level
+  exposure only, same status as scalar B4. The mK fixtures output exactly 0.0
+  on nf (marker K=30 dominates softmax, V over-read is 0) — consistent with
+  the mechanism, not a separate issue.
+
+**3. B5 on cm1: deterministic garbage, no wedge (same class as scalar on RADV).**
+All 8 malformed-push cases (`nek2/nek3=2 > neq2=1`, `nev2/3=2`, nf and flip):
+rc=0, bitwise deterministic across passes — nf nek→0x3d800000, nf nev→0x0,
+flip nek→0x3d7ff6b8, flip nev→0x0. No `VK_ERROR_DEVICE_LOST`, no hang: the
+div-by-zero UB does not wedge RADV on either module (B5 remains NVIDIA-only
+device-loss). Values differ from scalar's (0x3e000000/0x3cea0000) — expected,
+different code path.
+
+**4. Q8_0 vs F16 on cm1.** Non-flip: **bit-identical** (q8_nf = 0x3e46c000 =
+canon_nf) — the `USE_DECODE_K` dequant path is exact. Flip: DIFFER
+(0x3f21b72a vs 0x3e46baf0) — **expected, not a bug**: `flash_attn_cm1_flip.comp`
+contains no quant handling at all, and production tuning gates flip on
+`k_type == v_type ∈ {F16, BF16}` (get_fa_tuning_params_coopmat1), so quantized
+KV can never reach flip on any device. The q8_f probe case is an unreachable
+configuration; recorded for completeness.
+
+**5. Tails clean.** `tail_nf_hsk72` (hsk=hsv=72, non-flip) → 0x3e378000 and
+`tail_f_hsk256` (hsk=hsv=256 flip, Bc=16) → 0x3e37733f: rc=0, deterministic,
+canary clean. No new bug classes at unaligned/large head sizes.
+
+**6. Driver-level finding (not a ggml bug): RADV segfaults the client on SPVs
+requiring unadvertised device extensions.** Under the pinned Mesa 23.2.1
+(`23.2.1-1ubuntu3.1~22.04.4`, bugs-reproduced image), **all 96 coopmat runs
+rc=139** — dmesg: `probe: segfault at 40 ... in libvulkan_radeon.so` — while
+the scalar SPV runs fine in the same container (rc=0, correct output). Mesa
+23.2.1 advertises **zero** cooperative-matrix extensions for GFX1103
+(`vulkaninfo | grep -ci cooperative` = 0); Mesa 25.2.8 (host) advertises
+`VK_KHR_cooperative_matrix` rev 2 + `cooperativeMatrixRobustBufferAccess` and
+runs everything. The same crash signature reproduces on host Mesa 25.2.8 with
+the NV-cm2 SPVs (extensions absent on this GPU): RADV crashes the client
+instead of returning a clean error (e.g. `VK_ERROR_FEATURE_NOT_PRESENT`).
+This precisely characterizes the earlier "cm2 not runnable on RADV (probe
+segfaults rc=139)" observations: the extensions genuinely are absent
+(platform limit stands), but the *failure mode* is a driver robustness bug.
+Candidate upstream Mesa issue (needs maintainer-account go-ahead; see
+BUGS.md §E). Cross-Mesa output comparison is therefore impossible for cm1
+(23 produces no outputs); the Mesa-25 table above is the cm1 reference.
+
+**Gap-list deltas vs §8.13:** cm1 flip/non-flip now have device-verified
+B4/B5/Q8/tail behavior on the production SPVs (this section); the bit-exact
+`cm1_model.py` remains open (coop-matrix MMA reduction order is
+implementation-defined, same class as cm2's 41271/41280 — the device-vs-device
+twin methodology used here is layout-agnostic and does not depend on it).

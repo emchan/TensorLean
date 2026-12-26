@@ -45,19 +45,34 @@ exploration/audit dimension and cross-links.
       1.0 vs 1.060546875), B5 UB did not wedge RADV (deterministic 0.125 / 0.028564453125),
       22-row B2 sweep identical on Mesa 23.2.1 + 25.2.8, Q8_0/shape/async/canary clean
       (`FINDINGS.md` §8.12, `run_amd_radv_followup_in_podman.sh`).
-- [~] cm1 (KHR cooperative-matrix) campaign on RADV 780M — the actual AMD production FA path.
+- [x] cm1 (KHR cooperative-matrix) campaign on RADV 780M — the actual AMD production FA path.
       **Prep verified (2026-12-24, RTX-3060 host):** the `working`-branch probe (`7b07440`:
       KHR coopmat + `VK_EXT_subgroup_size_control` + `--required-subgroup`) builds clean and
       was smoke-verified on the RTX 3060 — extensions enabled, `cooperativeMatrix=1
       subgroupSizeControl=1` reported, canon row bit-identical to the recorded result
       (`0.371337891`/`0x3ebe2000`).
-      **Partial on 780M (2026-12-24, §8.13):** real-ggml matrix ran cm1 flip + non-flip +
-      scalar paths 66/66 PASS on 780M (pipeline names + RADV VGPR/SGPR/LDS stats recorded).
-      Still open: bit-exact `cm1_model.py` + UMA-RDNA3 fixtures (coop-matrix reduction order,
-      LDS staging) and B4/B5/Q8/tails campaigns against the cm1 SPIR-V directly.
-      cm2 is unreachable on RADV (NV cooperative-matrix2/tensor extensions absent); build
-      `cm1_model.py` + UMA-RDNA3 fixtures/specs for non-flip and flip variants and run on
-      Mesa 25.2.8 (container image is Mesa 23.2.1 unless host ICD/libs are mounted).
+      **Real-ggml matrix (2026-12-24, §8.13):** cm1 flip + non-flip + scalar paths
+      66/66 PASS on 780M (pipeline names + RADV VGPR/SGPR/LDS stats recorded).
+      **Device campaign COMPLETE (2026-12-25, §8.14):** 48-case fixture matrix ×2 passes
+      (`live/mkcm1fixtures.py` + `run_amd_radv_cm1_campaign_in_podman.sh`, Mesa 25.2.8,
+      GPU-idle): golden canon_nf 0x3e46c000 reproduced (3/3); **B4 over-read confirmed on
+      FA_COOPMAT1** exactly when `KV % Bc != 0` (nf Bc=64: kv96/100/113; flip Bc=32:
+      kv100/113), Clamp=1 controls suppress; **B5** deterministic garbage on cm1 too, no
+      wedge; **Q8_0 nf bit-identical to F16** (flip has no quant decode — production
+      tuning gates flip to f16/bf16 KV, so unreachable); tails hsk=72/256 clean;
+      all 48 cases DET, canary clean, zero device loss.
+      **Driver-level finding (new):** Mesa 23.2.1 segfaults (96/96 rc=139, in
+      `libvulkan_radeon.so`) on every KHR-coopmat SPV on GFX1103 — it advertises *zero*
+      cooperative-matrix extensions; Mesa 25.2.8 advertises `VK_KHR_cooperative_matrix`
+      rev 2 and passes all. RADV crashes the client instead of cleanly rejecting SPVs
+      needing unadvertised extensions (both Mesa versions, on the NV-cm2 SPVs too) —
+      upstream-report candidate (BUGS.md §E). This precisely characterizes the earlier
+      "cm2 segfaults on RADV" observations.
+      **Still open (research item):** bit-exact `cm1_model.py` + UMA-RDNA3 fixture model
+      (coop-matrix MMA reduction order is implementation-defined, same class as cm2's
+      41271/41280; the layout-agnostic twin methodology used in the campaign does not
+      depend on it). cm2 remains unreachable on RADV (NV cooperative-matrix2/tensor
+      extensions absent — platform limit, stands).
 - [x] B2 root cause on RADV (2026-12-24): `Lf`/midpoint sweep done — ~2^-13 approximate
       reciprocal + RNE conversion (§8.13, `run_amd_radv_b2_sweep_in_podman.sh`); ACO
       disassembly of the division site remains optional confirmation.

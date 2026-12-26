@@ -9,7 +9,7 @@
   GFX1103) — host Mesa 25.2.8, container Mesa 23.2.1; verified via commits `ed28e4b`/`45b0fb8`
   and `spir-v/run_amd_radv_followup_in_podman.sh`.
 
-## Cross-machine bug status matrix (as of 2026-12-24)
+## Cross-machine bug status matrix (as of 2026-12-25)
 Evidence per cell: `spir-v/BUGS.md` (register), `spir-v/bugs-reproduced/README.md` (kit runs),
 `spir-v/FINDINGS.md` (campaign logs). "n/a" = no execution path on that machine (platform
 limit, not a gap); "not run" = path exists but the fixture/campaign has not been run there.
@@ -24,8 +24,8 @@ limit, not a gap); "not run" = path exists but the fixture/campaign has not been
 | B1 f16-store on f32 path | ✅ | ✅ | ✅ |
 | B2 `Lfrcp` rounding anomaly | ✅ | ✅ | ✅ (both Mesa versions) |
 | B3 `split_kv=0` zeros | ✅ | ✅ | ✅ |
-| B4 KV overrun (`KV % Bc != 0`) | not run | ✅ scalar + cm2 | ✅ scalar only (cm2 not runnable on RADV) |
-| B5 `nek2>neq2` div0 UB | not run | ✅ reproducible `VK_ERROR_DEVICE_LOST` | UB present, no wedge (driver-specific) |
+| B4 KV overrun (`KV % Bc != 0`) | not run | ✅ scalar + cm2 | ✅ scalar + cm1 (cm2 not runnable on RADV; §8.14) |
+| B5 `nek2>neq2` div0 UB | not run | ✅ reproducible `VK_ERROR_DEVICE_LOST` | UB present, no wedge — scalar + cm1 (driver-specific) |
 | H1–H7 Triton tutorial (wave-2 audit) | n/a (no CUDA/Triton) | ✅ 7/7 (H6 compile-time OOM counted; H5 compile-time assert) | [SKIPPED] no CUDA |
 
 H-row detail: H1-H7 are in the *Triton fused-attention tutorial* (wave-2 audit, report
@@ -35,7 +35,8 @@ n/a. First-principles explanations of every bug (A/B/H): `proof-first-principles
 
 Machine-specific capability notes: Intel = scalar FA only (no `VK_KHR_cooperative_matrix`);
 RTX 3060 = scalar + KHR cm1 + NV coopmat2 (cm2); AMD 780M = scalar + KHR cm1 (cm1 campaign
-open, see BACKLOG §B), no NV coopmat2. The cm2 campaign, Q8/batch/twin-fixture evidence and
+COMPLETE 2026-12-25, `FINDINGS.md` §8.14), no NV coopmat2. Mesa 23.2.1 in the pinned
+container advertises zero coop extensions and segfaults on coopmat SPVs (§8.14 item 6). The cm2 campaign, Q8/batch/twin-fixture evidence and
 the Lean proofs are all RTX-3060-hosted; RADV results come from the user's machine.
 
 ## Current status (snapshot)

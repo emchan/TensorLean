@@ -131,6 +131,18 @@ The real production **cm1** path (flip + non-flip) ran and passed the full
 (`../run_amd_radv_ggml_fa_in_podman.sh`); a bit-exact cm1 numerics model is
 still open.
 
+**cm1 bit-exact campaign (2026-12-25 — `../FINDINGS.md` §8.14):**
+`../spir-v/live/mkcm1fixtures.py` (48 cases) +
+`../run_amd_radv_cm1_campaign_in_podman.sh` on Mesa 25.2.8, GPU-idle: golden
+canon_nf `0x3e46c000` reproduced 3/3; **B4 confirmed on FA_COOPMAT1** (over-read
+exactly when `KV % Bc != 0`; Clamp=1 suppresses); B5 deterministic garbage on cm1
+too (no wedge); Q8_0 non-flip bit-identical to F16 (flip has no quant decode —
+unreachable in production by tuning); tails/canary/determinism all clean; zero
+device loss. In-container test4 (A4 xFormers unbind) 3/3 REPRODUCED on CPU;
+test1–3/5 emit clean `[SKIPPED] no CUDA` markers. New driver-level finding:
+Mesa 23.2.1 segfaults on every coopmat SPV on GFX1103 (advertises zero coop
+extensions; 96/96 rc=139 in `libvulkan_radeon.so`) — upstream-report candidate.
+
 `repro/` holds the original NumPy-only repros from the audit (repro1 = Sage mask,
 repro2 = Sage indices/quant, repro3 = xformers unbind) plus `outputs.txt` with
 their captured results — they run with plain NumPy, no GPU needed.
