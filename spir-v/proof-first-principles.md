@@ -66,8 +66,13 @@ The model never assumes hardware behaviour it has not measured. Three layers pin
    capabilities (`shaderFloat16`, subgroup size, coopmat availability), shared-memory
    and workgroup limits. Each proof obligation is instantiated against *one* record.
    The third device (AMD Radeon 780M, RADV) was added by the user's follow-up commits
-   (`ed28e4b`, `45b0fb8`) using the same pattern: B1–B3 reproduced, B4 scalar
-   reproduced, B5's *consequence* shown to be driver-specific.
+   (`ed28e4b`, `45b0fb8`, `40f4e27`, `6c9d6f5`) using the same pattern: B1–B3
+   reproduced, B4 reproduced on scalar **and cm1** (KHR cooperative matrix — a
+   second-vendor tensor-core stack, Mesa 25.2.8), B5's *consequence* shown to be
+   driver-specific (no wedge on RADV scalar+cm1), B2's root cause characterized (ACO
+   approximate reciprocal, `40f4e27`), and a driver-robustness bug found (RADV client
+   SIGSEGV on SPVs requiring unadvertised extensions, `6c9d6f5` — §0.5). The
+   per-machine status matrix lives in `PROGRESS.md`.
 2. **Queried, not assumed, constants**: subgroup size (NVIDIA 32; Intel — ggml sets
    `disable_subgroups=true` for Intel, so `SubGroupSize=0`), tuning parameters
    (`Br`, `Bc`, `HSK/HSV`, `D_split`, ...) per device. The per-device spec-constant
@@ -124,7 +129,7 @@ that the next stage checks:
    detector** — and because the model is exact rational arithmetic, every divergence is
    localizable to one stage (convert, multiply, accumulate, store).
 5. **Live execution closes the loop — three ways.** The Vulkan probe runs the emitted
-   `.spv` on Intel UHD 630 + RTX 3060 (+ AMD 780M via the user's RADV commits); the
+   `.spv` on Intel UHD 630 + RTX 3060 (+ AMD 780M via the user's RADV commits: scalar and KHR-coopmat cm1); the
    `Run = RunModel` theorems (`emittedImplementsModel_*`, four concrete instances,
    `native_decide`) prove the Lean interpreter of the emitted words equals the Python
    model; and cross-device agreement/disagreement separates *sequence bugs* (all stacks
@@ -147,8 +152,18 @@ that the next stage checks:
      semantics; the bug is a missing domain check, not wrong arithmetic.
    - **B4** — twin fixtures `kv100`/`kv100z` differ → the overrun is real and
      deterministic; `cm2_columns_exceed_kv` then makes the *precondition* a theorem.
-   - **B5** — adversarial push `nek2>neq2` → `iq2/0` UB; NVIDIA wedges, RADV doesn't →
-     UB is a code property, its *consequence* is a device property.
+     The same layout-agnostic twin method reproduces on 780M cm1 with the exact
+     per-module pattern: over-read iff `KV % Bc != 0` (non-flip Bc=64: kv96/100/113;
+     flip Bc=32: kv100/113), and Clamp=1 controls suppress it in both modules.
+   - **B5** — adversarial push `nek2>neq2` → `iq2/0` UB; NVIDIA wedges, RADV doesn't
+     (scalar *and* cm1: deterministic outputs, no device loss) → UB is a code property,
+     its *consequence* is a device property.
+   - **RADV client crash** (driver-level, `6c9d6f5`) — an SPV requiring *unadvertised*
+     extensions segfaults the client (Mesa 23.2.1: 96/96 rc=139 on GFX1103, dmesg
+     `libvulkan_radeon.so +0x40`) instead of returning `VK_ERROR_FEATURE_NOT_PRESENT`;
+     same signature on Mesa 25.2.8 for NV-cm2 SPVs. Driver robustness is another
+     device-stack property no source-level mapping predicts (candidate upstream Mesa
+     issue; needs maintainer go-ahead).
    - **A1–A5 / H1–H7** — the same triage applied to third-party kernels in the audit
      waves: source review with the bug checklist, differential testing against an
      independent oracle (fp64 NumPy / SDPA MATH), adversarial inputs, and upstream-issue
@@ -177,8 +192,8 @@ cited here and below: see **Per-bug verification** at the end of this document. 
 | **B1** | `emittedImplementsModel_canonical` / `_row2` / `_nvidiaScalar_canonical` / `_nvidiaScalar_row2` (`Tolerance.lean:249-278`, `native_decide`) → `RunModel_eq_SpecFA_concrete` (`Functional.lean:190`) | `Run = RunModel` for four concrete instances proves the emitted binary computes exactly the model's math; `RunModel = SpecFA` proves that math *is* correct attention. Chained: the model cannot be the suspect, so the device's f16-grid outputs are inherent to the emitted sequence (`FLOAT_TYPE` store, `flash_attn.comp:815-822`) — a contract bug, certified not guessed. |
 | **B2** | exact-`Rat` value semantics (`ASSUMPTIONS.md` §5) + `RunModel_eq_SpecFA_concrete` define the RNE expectation; the *device* deviation is now characterized, not theorem-proved | The 33-fixture `Lf` sweep (user's `40f4e27`, FINDINGS §8.13) isolates the mechanism: ACO/RADV lowers `1/Lf` to an approximate reciprocal (~2^-13 relative, systematically low), then converts RNE-correctly — "RTZ-like" rows are midpoint-perturbed rows. The FP envelope (`RunFP`/`tolerance`) remains `[open]` in Lean; whether Intel/NVIDIA share the 2^-13 threshold is unverified (no such GPU on the AMD host). |
 | **B3** | `whole_module_degenerate_done` (`Semantics.lean:1227`, completion-only) + fuel-bounded `exec`/`execLanes` semantics | The semantics *predict* zeros for an empty loop; model and device agree → deterministic. No theorem "finds" B3 — the defect is a missing host-side domain check. |
-| **B4** | **`cm2_columns_exceed_kv`** (`Cm2Instance.lean:127`, `omega`) + complementary `cm2_columns_exact_kv` | The bug's *precondition is the theorem*: `(kv+63)/64*64 > kv` whenever `kv % 64 ≠ 0`. The docstring cites the live-verified twins (1.0 vs 1.1105…). Chain: loop-bound derivation → theorem → twin fixtures differ on device → `cm2_model.py` reproduces both bit-exactly. The cleanest case of a theorem identifying a bug. |
-| **B5** | **none — honest gap** | The model's integer semantics are total/exact (`ASSUMPTIONS.md` §5: integer ops do not wrap; Lean's `Nat` division-by-zero convention is 0), so the model *cannot exhibit* div-by-zero UB. Discovery was device-only (`div0_ub.log`: NVIDIA wedges, RADV doesn't). The documented deviation is exactly why the model stays clean where the device wedges. |
+| **B4** | **`cm2_columns_exceed_kv`** (`Cm2Instance.lean:127`, `omega`) + complementary `cm2_columns_exact_kv` | The bug's *precondition is the theorem*: `(kv+63)/64*64 > kv` whenever `kv % 64 ≠ 0`. The docstring cites the live-verified twins (1.0 vs 1.1105…). Chain: loop-bound derivation → theorem → twin fixtures differ on device → `cm2_model.py` reproduces both bit-exactly. The cleanest case of a theorem identifying a bug; the device-twin leg then extends to the 780M cm1 module (layout-agnostic — the bit-exact `cm1_model.py` remains open, same class as cm2's 41271/41280). |
+| **B5** | **none — honest gap** | The model's integer semantics are total/exact (`ASSUMPTIONS.md` §5: integer ops do not wrap; Lean's `Nat` division-by-zero convention is 0), so the model *cannot exhibit* div-by-zero UB. Discovery was device-only (`div0_ub.log`: NVIDIA wedges; RADV returns `VK_SUCCESS` + deterministic outputs on scalar *and* cm1). The documented deviation is exactly why the model stays clean where the device wedges. |
 | **A1–A5** | none in discovery | Found by wave-1 audit: source review + differential testing vs fp64/SDPA oracles + independent corroboration (Sage#418/#419/#423, xformers#1417). Method inheritance only: the audit checklist mirrors Task A's obligation set (bounds class A2 ↔ B4; validation class A3 ↔ B3). |
 | **H1–H7** | none in discovery | Found by wave-2 audit: differential testing vs an fp64 NumPy oracle + forced configs. H6 is the one hardware-specific bug (sm_86 shared-memory limit); H5 is compile-time; the rest are algorithmic/semantic. |
 
@@ -200,13 +215,27 @@ cited here and below: see **Per-bug verification** at the end of this document. 
   confirmation.
 - **B3**: hardware-independent — an empty loop yields zeros on every device.
 - **B4**: the *magnitude* is platform-dependent (NVIDIA 1.1105042695999146 vs AMD
-  scalar 1.060546875) because the out-of-bounds reads hit different adjacent memory
-  per allocation/driver; the *determinism* is per-platform (same platform → same
-  values), which is what makes the twin-fixture argument work.
+  scalar 1.060546875; the 780M cm1 module produces its own per-fixture values) because
+  the out-of-bounds reads hit different adjacent memory per allocation/driver; the
+  *determinism* is per-platform (same platform → same values), which is what makes the
+  twin-fixture argument work. The over-read set is exactly {KV : KV % Bc ≠ 0} per
+  module — now device-verified on three stacks (RTX scalar + cm2, 780M scalar, 780M cm1).
 - **B5**: the UB is a code property; its *consequence* is a device property —
   implementation-defined by spec. NVIDIA's driver treats the div-by-zero as fatal
-  (device lost); RADV returns `VK_SUCCESS` with deterministic outputs. The register
-  entry was narrowed accordingly rather than over-claiming a universal wedge.
+  (device lost); RADV returns `VK_SUCCESS` with deterministic outputs (scalar and cm1
+  alike). The register entry was narrowed accordingly rather than over-claiming a
+  universal wedge.
+- **RADV client crash (driver robustness, `6c9d6f5`)**: Mesa 23.2.1 segfaults the
+  *client* (96/96 rc=139, dmesg `probe: segfault at 40 … in libvulkan_radeon.so`) on
+  every KHR-coopmat SPV on GFX1103 — while advertising **zero** cooperative-matrix
+  extensions — where the spec-expected failure is a clean
+  `VK_ERROR_FEATURE_NOT_PRESENT`. The same signature reproduces on Mesa 25.2.8 with
+  the NV-cm2 SPVs (extensions genuinely absent on this GPU). This *precisely
+  characterizes* the earlier "cm2 not runnable on RADV (probe segfaults rc=139)"
+  observations: the platform limit is real, the failure mode is a driver bug. Like B2
+  and B5, it is a property of the device stack that no source-level mapping predicts;
+  cross-Mesa output comparison for cm1 is impossible under 23.2.1 (no outputs), so
+  Mesa 25.2.8 is the cm1 reference.
 - **A1/A2/A5**: hardware-independent algorithmic/UB defects (they manifest on any
   IEEE hardware executing the kernel; RTX 3060 reproduces A1/A2; A5's magnitude is
   allocator-dependent — spec-UB, stated per bug). **A4** is CPU-only.
@@ -224,18 +253,21 @@ memory:
 
 - **Calendar span**: 2026-12-21 04:47 → 2026-12-26 (this revision; ≈5 days wall
   clock). Active work days: 12-21, 12-22, 12-24, 12-25, 12-26 (12-23 idle).
-- **Sessions**: 13 agent sessions, 3,620 messages, 27.4 MB of stored transcript
-  (reasoning + text + tool parts). The main session alone holds 2,703 messages /
-  16.5 MB; the wave-1 audit agent ran 278 messages over 5.7 h on 12-24; the RTX
-  cm2-modeling agent 186 messages / 3.0 h; wave-2 audit 132 messages / 1.5 h.
-- **Git**: 49 commits total; the bug-hunt sprint is 12-24 (25 commits), 12-25 (4), and
-  12-26 (this revision). (Repo history starts 11-19 with upstream-table additions —
-  pre-sprint.)
+- **Sessions**: 13 agent sessions; 3,804 stored messages / 28.7 MB of transcript
+  parts at measurement time (counts grow live — the DB is append-only). The main
+  session alone holds 2,778 messages / 19.7 MB / 49.0 M input tokens; the cm2-modeling
+  agent ran 186 messages / 3.0 h; the wave-2 audit 132 messages / 1.5 h; the wave-1
+  audit spanned three sessions (77 + 39 + 31: bug audit, git-history mining,
+  issue-tracker scan).
+- **Git**: 56 commits total (HEAD); the bug-hunt sprint is 12-24 (25 commits), 12-25
+  (5), and 12-26 (6, incl. merges). (Repo history starts 11-19 with upstream-table
+  additions — 20 pre-sprint commits.)
 - **Tokens**: per-message counts are *not persisted*, but per-session counts
-  are (`session_v2.tokens_input/output/reasoning`): current totals **44.6 M input /
-  1.4 M output / 3.9 M reasoning** tokens. The input figure (main session alone:
-  40.9 M) reflects context re-read on every call. Label: *measured* from the DB at
-  session level; per-message granularity remains unavailable.
+  are (`session_v2.tokens_input/output/reasoning`): current totals **≈53.8 M input /
+  1.5 M output / 4.0 M reasoning** tokens (measured 2026-12-26; the input figure
+  grows with every call). The main-session-alone figure (49.0 M) reflects context
+  re-read on every call. Label: *measured* from the DB at session level; per-message
+  granularity remains unavailable.
 - **Environment constraints that shaped the schedule**: CPU capped at 80 % max
   frequency (3,680,000 kHz × 6 policies), 64 GiB swap + zswap for the heavy Lean/
   Triton builds, Podman containers for reproducible toolchains. The cap is why the
@@ -307,10 +339,13 @@ assumption of the whole effort. Stating its validity precisely is not academic:
    *does*. This is the mapping's largest honest gap, and B2 is its proof of
    existence: unfindable by proof transfer, findable only by measurement (the
    33-fixture `Lf` sweep).
-4. **UB consequences are device properties, not code properties.** B5 (`iq2/0`) is
-   UB in code on every stack; its *consequence* diverges (NVIDIA:
-   `VK_ERROR_DEVICE_LOST`; RADV: `VK_SUCCESS` + deterministic outputs). No mapping —
-   PTX or SPIR-V — predicts which stack wedges. The register entry was narrowed
+4. **UB consequences *and* driver failure modes are device properties, not code
+   properties.** B5 (`iq2/0`) is UB in code on every stack; its *consequence* diverges
+   (NVIDIA: `VK_ERROR_DEVICE_LOST`; RADV: `VK_SUCCESS` + deterministic outputs, scalar
+   and cm1). No mapping — PTX or SPIR-V — predicts which stack wedges. The Mesa client
+   crash (§0.5) is the same lesson one layer up: the driver's failure mode for an
+   unsupported extension (SIGSEGV vs clean rejection) is also a device-stack property,
+   and the only instrument that finds it is execution. The register entry was narrowed
    accordingly rather than over-claiming.
 5. **The memory model was rebuilt, not mapped.** PTX's scoped model
    (`.relaxed`/`.acq_rel`, proxy fences for async copies) vs Vulkan's (execution/
@@ -861,9 +896,18 @@ really read, not merely addressed.
    They don't — the difference *is* the read.
 3. **Model**: `live/cm2_model.py` reproduces **both** twin outputs bit-exactly — the
    overrun is deterministic, not a race or uninitialized-memory noise.
-4. **Cross-path**: affects FA_SCALAR and FA_COOPMAT2 alike (same loop-bound structure in
-   both emitted shaders). Cross-device: reproduced on RTX 3060 (cm2 + scalar) and AMD
-   780M scalar (`1.0` vs `1.060546875`; cm2 not runnable on RADV — no NV coopmat2).
+4. **Cross-path**: affects FA_SCALAR, FA_COOPMAT2 **and FA_COOPMAT1** alike (same
+   loop-bound structure in all three emitted shader families). Cross-device: reproduced
+   on RTX 3060 (scalar + cm2) and AMD 780M — scalar (`1.0` vs `1.060546875`) **and
+   cm1** (Mesa 25.2.8): the over-read set is exactly {KV : KV % Bc ≠ 0} per module
+   (non-flip Bc=64: kv96/100/113 over-read, kv64/128 clean; flip Bc=32: kv100/113
+   over-read, kv64/96/128 clean), and Clamp=1 controls suppress it in both modules —
+   proving the bounds check is the switch. Production couples `Clamp = !state.aligned`
+   (ggml-vulkan.cpp:1585), so ragged KV never reaches the unchecked path in production:
+   probe-level exposure, same status as scalar. NV coopmat2 is absent on RADV (platform
+   limit), but KHR coopmat gives cm1 a second-vendor tensor-core stack; under Mesa
+   23.2.1 the client segfaults on coopmat SPVs instead of rejecting cleanly (§0.5), so
+   Mesa 25.2.8 is the cm1 reference.
 5. **Production context**: common KV sizes (1024) are `Bc` multiples, so production is
    unaffected *at those sizes* — but any ragged/short KV hits it. Latent, not live.
 
@@ -909,10 +953,13 @@ semantics. On the RTX 3060 (NVIDIA proprietary) this reproducibly wedges the dev
    (`div0_ub.log`). Device-lost from a *single dispatch* is about as loud as UB gets.
 3. **Cross-device honesty**: on AMD 780M (RADV, Mesa 23.2.1 and 25.2.8) the same push
    does **not** wedge — it returns `VK_SUCCESS` with deterministic outputs
-   (`0.125` / `0.028564453125`). The *UB is present on all stacks*; the *consequence*
-   (wedge vs. benign-looking output) is driver-specific. This is why B5's register
-   entry says "reproducible device-lost (NVIDIA)" and explicitly notes RADV does not
-   wedge — claiming a universal wedge would have been over-claiming.
+   (`0.125` / `0.028564453125`); the cm1 (KHR coopmat, Mesa 25.2.8) module behaves the
+   same — all 8 malformed pushes rc=0, bitwise deterministic (nf nek→`0x3d800000`,
+   flip nek→`0x3d7ff6b8`; values differ from scalar's, as expected for a different code
+   path). The *UB is present on all stacks*; the *consequence* (wedge vs. benign-looking
+   output) is driver-specific. This is why B5's register entry says "reproducible
+   device-lost (NVIDIA)" and explicitly notes RADV does not wedge — claiming a universal
+   wedge would have been over-claiming.
 4. **Production context**: ggml maintains `nek2 <= neq2` as an invariant, so production
    never hits this. It is a *latent* robustness bug: the shader has no guard, and any
    future caller (or a GQA refactor that flips the relationship) turns a config error
@@ -958,7 +1005,9 @@ Source: `triton-lang/triton` `python/tutorials/06-fused-attention.py`; environme
 torch 2.14.1+cu126 / triton 3.8.0 / RTX 3060. The wave-2 audit agent found these by
 differential testing against an independent fp64 NumPy oracle (`repro/wave2/oracle.py`)
 plus targeted adversarial inputs; **every H-bug below was then independently re-executed
-by the session on this host's RTX 3060 before registration** — the audit's claims were
+by the session on this host's RTX 3060 before registration**, and **re-executed a second
+time on 2026-12-26** (every registered value reproduced exactly; log:
+`bugs-reproduced/repro/wave2/logs/independent-verification-20261226.log`) — the audit's claims were
 not taken on trust. Repros: `bugs-reproduced/repro/wave2/`; audited file:
 `bugs-reproduced/vendor/triton/06-fused-attention.py`.
 
@@ -1438,7 +1487,7 @@ is gitignored by convention — heavy evidence lives outside git).
 | **B4** | `lake env lean checks.lean` (B4 block) | `cm2_columns_exceed_kv : ∀ kv, kv % 64 ≠ 0 → (kv + 63) / 64 * 64 > kv` and its exact twin; axioms `[propext, Quot.sound]` only — no `Classical.choice`, no native-decide axiom (lightest footprint of the set) |
 | **B5** | — (no Lean command exists) | The model's integer semantics are total/exact (`ASSUMPTIONS.md` §5), so the model *cannot exhibit* div-by-zero UB; verification is device-only (`live/out/div0_ub.log`: NVIDIA wedges, RADV returns `VK_SUCCESS` + deterministic outputs) |
 | **A1–A5** | — (no Lean theorems participate in discovery) | `bugs-reproduced/run_all.sh` → exit code = number of reproduced bugs (0 = nothing reproduced; 98 = test error); per-bug scripts `test1`–`test5` |
-| **H1–H7** | — (no Lean theorems) | `bugs-reproduced/repro/wave2/` scripts + forced-config repros (per-bug commands in the §H entries) |
+| **H1–H7** | — (no Lean theorems) | `bugs-reproduced/repro/wave2/` scripts + forced-config repros (per-bug commands in the §H entries); second independent re-execution log: `repro/wave2/logs/independent-verification-20261226.log` |
 
 **Trust-footprint note (measured, not assumed).** Each `native_decide`-based theorem
 carries exactly one auto-generated axiom `SpirvFA.<name>._native.native_decide.ax_1_1`
@@ -1461,4 +1510,8 @@ assessment), the Upstream analogues table, and the Per-bug verification command 
 cross-cutting class table gains the Stride/view class (A4). Revised 2026-12-26:
 accuracy pass — B2 ULP count (1 → 1–2, per FINDINGS §8.x), H2 epilogue citation and
 symbols (`:244-245`, `m_ptrs`/`desc_o.store`), §0.2 theorem name, §0.6 figures and
-session-level token totals, module/theorem counts (20 modules / 276 declarations).*
+session-level token totals, module/theorem counts (20 modules / 276 declarations).
+Revised 2026-12-26 (second pass): folded in the cm1-on-RADV campaign (`6c9d6f5` —
+B4/B5/Q8/tails on 780M KHR coopmat; RADV client-crash driver finding) across §0.2/0.3/
+0.4/0.5/0.7 + the B4/B5 sections, the wave-2 second independent re-execution (`184f528`),
+and re-measured §0.6 figures (56 commits; 3,804 messages; 28.7 MB; ≈53.8 M input).*
