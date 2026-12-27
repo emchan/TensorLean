@@ -122,8 +122,13 @@ round-trip ≤ scale/2.
   `rel <= 1.19e-4` match truncation; `2^-13 = 1.2207e-4` falls exactly in the gap
   `[1.187e-4, 1.501e-4]`, identical on Mesa 23.2.1 and 25.2.8. The "RTZ-like" rows are
   those whose exact reciprocal sits within 2^-13 of an f16 midpoint (perturbed below the
-  midpoint → rounds down). A true RTZ conversion is ruled out. Whether Intel/NVIDIA share
-  the 2^-13 threshold is unverified (no such GPU here); their rows are consistent with it.
+  midpoint → rounds down). A true RTZ conversion is ruled out. **Cross-vendor
+  confirmation (2026-12-26, `FINDINGS.md` §8.15):** the same 33-fixture sweep run on
+  Intel UHD 630 (ANV) and RTX 3060 (NVIDIA proprietary) is **bit-identical to itself
+  and to RADV** — 33/33 rows, same 9 RNE / 24 TRUNC split, same `[1.187e-4, 1.501e-4]`
+  gap. Three independent compiler stacks cannot share a lowering bug: the ~2^-13
+  behaviour is fixed by the shared SPIR-V/spec semantics or by a modelling assumption,
+  not by any one vendor.
 - **repro** ✅ device dumps + fixtures — every diagnostic row (`neg`, `negswap`,
   `negv21`, `disc1`-`disc4`, `ndisc1`-`ndisc3`) is regenerable from tracked code via
   `live/mkfixtures.py` (rows added 2026-12-24; the originals were untracked

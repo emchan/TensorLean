@@ -73,9 +73,12 @@ exploration/audit dimension and cross-links.
       41271/41280; the layout-agnostic twin methodology used in the campaign does not
       depend on it). cm2 remains unreachable on RADV (NV cooperative-matrix2/tensor
       extensions absent — platform limit, stands).
-- [x] B2 root cause on RADV (2026-12-24): `Lf`/midpoint sweep done — ~2^-13 approximate
-      reciprocal + RNE conversion (§8.13, `run_amd_radv_b2_sweep_in_podman.sh`); ACO
-      disassembly of the division site remains optional confirmation.
+- [x] B2 root cause characterized + cross-vendor confirmed (2026-12-24/26): 33-fixture
+      threshold sweep — ~2^-13 effective reciprocal precision + RNE conversion; **bit-identical
+      on Mesa/ANV (Intel), NVIDIA proprietary, Mesa/ACO (RADV)** (§8.13, §8.15;
+      `run_amd_radv_b2_sweep_in_podman.sh`, `run_b2_threshold_sweep_host.sh`). Vendor-specific
+      bug ruled out; remaining question is spec-forced vs modelling assumption — discriminating
+      test: sweep `Lf` itself around f16 midpoints. ACO disassembly remains optional.
 - [ ] Re-run quant/shape campaigns after any cm2 fixture work extends `mkfixtures.py`.
 - [ ] Re-test cm2 with probe `robustBufferAccess` OFF to expose true OOB (device reports
       `cooperativeMatrixRobustBufferAccess=false`).

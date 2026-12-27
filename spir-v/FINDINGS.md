@@ -1116,3 +1116,28 @@ B4/B5/Q8/tail behavior on the production SPVs (this section); the bit-exact
 `cm1_model.py` remains open (coop-matrix MMA reduction order is
 implementation-defined, same class as cm2's 41271/41280 — the device-vs-device
 twin methodology used here is layout-agnostic and does not depend on it).
+
+
+### 8.15 B2 threshold sweep — cross-vendor confirmation on Intel ANV + NVIDIA (2026-12-26)
+
+- Method: `spir-v/run_b2_threshold_sweep_host.sh` (host-side; same 33-fixture
+  recipe as §8.13 — scores `[0,-d]`, values `[8,0]`, stored output **is** the
+  `Lfrcp` value; `rel` = relative distance of the exact f32 reciprocal from the
+  f16 midpoint), run on **Intel UHD 630 (ANV/Mesa)** and **RTX 3060 (NVIDIA
+  proprietary driver)**. Evidence: `live/out/b2_threshold_sweep_{intel_anv.log,
+  intel_anv_analysis.txt,nvidia.log}` + `manifest.json` (gitignored; script
+  tracked, re-runnable).
+- Result: **bit-identical across vendors** — all 33 rows match per-row between
+  Intel and NVIDIA (verified: 33/33 identical device bits, 0 differing);
+  classification **9 RNE / 24 TRUNC** on both; one sharp boundary, gap
+  `rel ∈ [1.187e-4, 1.501e-4]`, `2^-13 = 1.2207e-4` inside it — **exactly the
+  §8.13 RADV result** (same counts, same gap).
+- Narrowing: three independent compiler stacks (Mesa/ANV-NIR, NVIDIA
+  proprietary, Mesa/ACO) produce bit-identical outputs with the same ~2^-13
+  threshold. A vendor-specific lowering bug is ruled out; the behaviour is
+  fixed by the shared inputs — the emitted SPIR-V + Vulkan semantics, or a
+  shared modelling assumption (the model's `Lf`/reciprocal computation).
+  Next diagnostic to discriminate: sweep `Lf` itself around f16 midpoints
+  (vs the reciprocal-distance-to-midpoint axis used here); if the device's
+  effective `Lf` differs from the model's by ~2^-13 relative, the threshold
+  follows without any approximate-reciprocal instruction.
