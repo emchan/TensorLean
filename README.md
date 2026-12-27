@@ -44,9 +44,9 @@ In our [paper](https://arxiv.org/abs/2612.05654), TensorLean evaluated all 143 k
 
 ## Correctness Bugs Found During Verification
 
-Below, we share 99 correctness bugs found during verification with TensorLean across FlashAttention-2/-3/-4, DeepGEMM, FlashInfer, Liger Kernel, Triton, TileLang, and TileOPs. All have been reported to developers.
+Below, we share 132 correctness bugs found during verification with TensorLean across FlashAttention-2/-3/-4, DeepGEMM, FlashInfer, Liger Kernel, Triton, TileLang, and TileOPs. All have been reported to developers.
 
-| Library | Kernel | Unique Bugs Found (99 Total) |
+| Library | Kernel | Unique Bugs Found (132 Total) |
 |---|---|---|
 | [FlashAttention‑4](https://github.com/Dao-AILab/flash-attention) | FlashAttentionForwardSm90 | [#3165](https://github.com/Dao-AILab/flash-attention/issues/3165), [#3166](https://github.com/Dao-AILab/flash-attention/issues/3166) |
 |  | FlashAttentionForwardSm100 | [#3258](https://github.com/Dao-AILab/flash-attention/pull/3258), [#3261](https://github.com/Dao-AILab/flash-attention/issues/3261) |
@@ -72,19 +72,30 @@ Below, we share 99 correctness bugs found during verification with TensorLean ac
 |  | sm90\_fp8\_mqa\_logits / sm90\_fp8\_paged\_mqa\_logits | [#524](https://github.com/deepseek-ai/DeepGEMM/issues/524), [#530](https://github.com/deepseek-ai/DeepGEMM/issues/530) |
 |  | sm100\_fp8\_fp4\_mqa\_logits / sm100\_fp8\_fp4\_paged\_mqa\_logits | [#528](https://github.com/deepseek-ai/DeepGEMM/issues/528) |
 |  | sm90\_\* | [#547](https://github.com/deepseek-ai/DeepGEMM/issues/547) |
-|  | sm100\_{bf16,fp8\_fp4}\_mega\_moe\_inference | [#595](https://github.com/deepseek-ai/DeepGEMM/pull/595), [#596](https://github.com/deepseek-ai/DeepGEMM/pull/596), [#599](https://github.com/deepseek-ai/DeepGEMM/pull/599), [#600](https://github.com/deepseek-ai/DeepGEMM/pull/600), [#601](https://github.com/deepseek-ai/DeepGEMM/pull/601) |
+|  | sm100\_{bf16,fp8\_fp4}\_mega\_moe\_inference | [#595](https://github.com/deepseek-ai/DeepGEMM/pull/595), [#596](https://github.com/deepseek-ai/DeepGEMM/pull/596), [#599](https://github.com/deepseek-ai/DeepGEMM/pull/599), [#600](https://github.com/deepseek-ai/DeepGEMM/pull/600), [#601](https://github.com/deepseek-ai/DeepGEMM/pull/601), [#602](https://github.com/deepseek-ai/DeepGEMM/issues/602), [#606](https://github.com/deepseek-ai/DeepGEMM/issues/606) |
 |  | smxx\_layout | [#490](https://github.com/deepseek-ai/DeepGEMM/issues/490), [#518](https://github.com/deepseek-ai/DeepGEMM/issues/518) |
-| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | BatchPrefillWithPagedKVCacheKernel | [#11299](https://github.com/flashinfer-ai/flashinfer/issues/11299), [#11300](https://github.com/flashinfer-ai/flashinfer/issues/11300), [#11327](https://github.com/flashinfer-ai/flashinfer/issues/11327) |
+| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | BatchPrefillWith\*KVCacheKernel | [#11299](https://github.com/flashinfer-ai/flashinfer/issues/11299), [#11300](https://github.com/flashinfer-ai/flashinfer/issues/11300), [#11327](https://github.com/flashinfer-ai/flashinfer/issues/11327), [#11393](https://github.com/flashinfer-ai/flashinfer/issues/11393) |
+|  | BatchDecodeWithPagedKVCacheKernel | [#11350](https://github.com/flashinfer-ai/flashinfer/issues/11350), [#11352](https://github.com/flashinfer-ai/flashinfer/issues/11352), [#11353](https://github.com/flashinfer-ai/flashinfer/issues/11353), [#11354](https://github.com/flashinfer-ai/flashinfer/issues/11354), [#11355](https://github.com/flashinfer-ai/flashinfer/issues/11355), [#11356](https://github.com/flashinfer-ai/flashinfer/issues/11356), [#11357](https://github.com/flashinfer-ai/flashinfer/issues/11357), [#11359](https://github.com/flashinfer-ai/flashinfer/issues/11359), [#11360](https://github.com/flashinfer-ai/flashinfer/issues/11360) |
+|  | MergeState\*Kernel | [#11394](https://github.com/flashinfer-ai/flashinfer/issues/11394), [#11395](https://github.com/flashinfer-ai/flashinfer/issues/11395) |
 |  | FMHACutlassSM100 / plan\_kernel | [#11330](https://github.com/flashinfer-ai/flashinfer/issues/11330), [#11335](https://github.com/flashinfer-ai/flashinfer/issues/11335) |
 |  | qkv\_tma\_setup\_prefill | [#11333](https://github.com/flashinfer-ai/flashinfer/issues/11333) |
 |  | qkv\_tma\_setup\_decode | [#11334](https://github.com/flashinfer-ai/flashinfer/issues/11334) |
 |  | cutlass\_mla\_decode | [#11240](https://github.com/flashinfer-ai/flashinfer/issues/11240) |
 |  | ConcatMLAKKernel | [#11243](https://github.com/flashinfer-ai/flashinfer/issues/11243) |
+|  | msa\_sparse\_attention | [#11341](https://github.com/flashinfer-ai/flashinfer/issues/11341) |
 |  | nvfp4\_quantize\_append\_sparse\_mla\_cache | [#11302](https://github.com/flashinfer-ai/flashinfer/pull/11302) |
+|  | NVFP4QuantizeAppendPagedKV\*CacheKernel | [#11364](https://github.com/flashinfer-ai/flashinfer/issues/11364), [#11365](https://github.com/flashinfer-ai/flashinfer/issues/11365) |
+|  | OnlineSoftmax\*Kernel | [#11396](https://github.com/flashinfer-ai/flashinfer/issues/11396), [#11397](https://github.com/flashinfer-ai/flashinfer/issues/11397) |
+|  | TopKTopPSamplingFromProbKernel / \*SamplingFromProbKernel | [#11340](https://github.com/flashinfer-ai/flashinfer/issues/11340), [#11384](https://github.com/flashinfer-ai/flashinfer/issues/11384) |
+|  | SamplingFromLogitsKernel | [#11398](https://github.com/flashinfer-ai/flashinfer/issues/11398) |
+|  | RadixTopK\*Kernel / FilteredTopKUnifiedKernel | [#11382](https://github.com/flashinfer-ai/flashinfer/issues/11382), [#11383](https://github.com/flashinfer-ai/flashinfer/issues/11383), [#11387](https://github.com/flashinfer-ai/flashinfer/issues/11387), [#11388](https://github.com/flashinfer-ai/flashinfer/issues/11388), [#11389](https://github.com/flashinfer-ai/flashinfer/issues/11389) |
 |  | compute\_sm100\_cutlass\_group\_gemm\_args | [#11241](https://github.com/flashinfer-ai/flashinfer/issues/11241) |
+|  | fp8\_blockscale\_gemm\_sm90 | [#11345](https://github.com/flashinfer-ai/flashinfer/issues/11345) |
 |  | computeStridesTmaWarpSpecializedKernel | [#11316](https://github.com/flashinfer-ai/flashinfer/pull/11316), [#11319](https://github.com/flashinfer-ai/flashinfer/issues/11319) |
-|  | alphamoe\_nvfp4\_aligned\_moe | [#11326](https://github.com/flashinfer-ai/flashinfer/issues/11326) |
-|  | selective\_state\_update | [#11239](https://github.com/flashinfer-ai/flashinfer/issues/11239), [#11303](https://github.com/flashinfer-ai/flashinfer/pull/11303), [#11317](https://github.com/flashinfer-ai/flashinfer/issues/11317), [#11328](https://github.com/flashinfer-ai/flashinfer/issues/11328), [#11337](https://github.com/flashinfer-ai/flashinfer/issues/11337) |
+|  | alphamoe\_nvfp4\_{aligned,routed}\_moe | [#11326](https://github.com/flashinfer-ai/flashinfer/issues/11326), [#11342](https://github.com/flashinfer-ai/flashinfer/issues/11342) |
+|  | moe\_hash\_topk\_fused | [#11346](https://github.com/flashinfer-ai/flashinfer/issues/11346) |
+|  | allToAllMetadataDevice / moveIndiceDevice | [#11344](https://github.com/flashinfer-ai/flashinfer/issues/11344) |
+|  | selective\_state\_update | [#11239](https://github.com/flashinfer-ai/flashinfer/issues/11239), [#11303](https://github.com/flashinfer-ai/flashinfer/pull/11303), [#11317](https://github.com/flashinfer-ai/flashinfer/issues/11317), [#11328](https://github.com/flashinfer-ai/flashinfer/issues/11328), [#11337](https://github.com/flashinfer-ai/flashinfer/issues/11337), [#11339](https://github.com/flashinfer-ai/flashinfer/issues/11339), [#11343](https://github.com/flashinfer-ai/flashinfer/issues/11343) |
 |  | fused\_dit\_\* | [#11242](https://github.com/flashinfer-ai/flashinfer/issues/11242), [#11318](https://github.com/flashinfer-ai/flashinfer/issues/11318) |
 | [Triton](https://github.com/triton-lang/triton) | \_upcast\_from\_mxfp | [#12226](https://github.com/triton-lang/triton/pull/12226) |
 | [TileLang](https://github.com/tile-ai/tilelang) | chunk\_intra\_token\_parallel | [#2699](https://github.com/tile-ai/tilelang/issues/2699) / [#2700](https://github.com/tile-ai/tilelang/pull/2700) |
