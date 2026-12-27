@@ -127,7 +127,7 @@ PY
 cat > "$WORK/run.sh" <<EOS
 #!/usr/bin/env bash
 set -u
-cd /work
+cd "$WORK"
 while IFS= read -r name; do
   ./probe --device "$DEVICE" --spv kit/flash_attn.spv \\
     --spec "fx/\$name/spec.txt" --push "fx/\$name/push.bin" \\
