@@ -190,7 +190,7 @@ cited here and below: see **Per-bug verification** at the end of this document. 
 | Bug | Lean theorems in the chain | What the chain does |
 |---|---|---|
 | **B1** | `emittedImplementsModel_canonical` / `_row2` / `_nvidiaScalar_canonical` / `_nvidiaScalar_row2` (`Tolerance.lean:249-278`, `native_decide`) → `RunModel_eq_SpecFA_concrete` (`Functional.lean:190`) | `Run = RunModel` for four concrete instances proves the emitted binary computes exactly the model's math; `RunModel = SpecFA` proves that math *is* correct attention. Chained: the model cannot be the suspect, so the device's f16-grid outputs are inherent to the emitted sequence (`FLOAT_TYPE` store, `flash_attn.comp:815-822`) — a contract bug, certified not guessed. |
-| **B2** | exact-`Rat` value semantics (`ASSUMPTIONS.md` §5) + `RunModel_eq_SpecFA_concrete` define the RNE expectation; the *device* deviation is now characterized, not theorem-proved | The 33-fixture `Lf` sweep (user's `40f4e27`, FINDINGS §8.13) isolates the mechanism: ACO/RADV lowers `1/Lf` to an approximate reciprocal (~2^-13 relative, systematically low), then converts RNE-correctly — "RTZ-like" rows are midpoint-perturbed rows. The FP envelope (`RunFP`/`tolerance`) remains `[open]` in Lean; whether Intel/NVIDIA share the 2^-13 threshold is unverified (no such GPU on the AMD host). |
+| **B2** | exact-`Rat` value semantics (`ASSUMPTIONS.md` §5) + `RunModel_eq_SpecFA_concrete` define the RNE expectation; the *device* deviation is now characterized, not theorem-proved | The 33-fixture `Lf` sweep (user's `40f4e27`, FINDINGS §8.13) isolates the mechanism: ACO/RADV lowers `1/Lf` to an approximate reciprocal (~2^-13 relative, systematically low), then converts RNE-correctly — "RTZ-like" rows are midpoint-perturbed rows. The FP envelope (`RunFP`/`tolerance`) remains `[open]` in Lean; **cross-vendor confirmed (2026-12-26, FINDINGS §8.15)**: the same 33-fixture sweep on Intel ANV + NVIDIA proprietary is bit-identical to RADV — three independent compiler stacks, same threshold. |
 | **B3** | `whole_module_degenerate_done` (`Semantics.lean:1227`, completion-only) + fuel-bounded `exec`/`execLanes` semantics | The semantics *predict* zeros for an empty loop; model and device agree → deterministic. No theorem "finds" B3 — the defect is a missing host-side domain check. |
 | **B4** | **`cm2_columns_exceed_kv`** (`Cm2Instance.lean:127`, `omega`) + complementary `cm2_columns_exact_kv` | The bug's *precondition is the theorem*: `(kv+63)/64*64 > kv` whenever `kv % 64 ≠ 0`. The docstring cites the live-verified twins (1.0 vs 1.1105…). Chain: loop-bound derivation → theorem → twin fixtures differ on device → `cm2_model.py` reproduces both bit-exactly. The cleanest case of a theorem identifying a bug; the device-twin leg then extends to the 780M cm1 module (layout-agnostic — the bit-exact `cm1_model.py` remains open, same class as cm2's 41271/41280). |
 | **B5** | **none — honest gap** | The model's integer semantics are total/exact (`ASSUMPTIONS.md` §5: integer ops do not wrap; Lean's `Nat` division-by-zero convention is 0), so the model *cannot exhibit* div-by-zero UB. Discovery was device-only (`div0_ub.log`: NVIDIA wedges; RADV returns `VK_SUCCESS` + deterministic outputs on scalar *and* cm1). The documented deviation is exactly why the model stays clean where the device wedges. |
@@ -210,9 +210,9 @@ cited here and below: see **Per-bug verification** at the end of this document. 
   systematically low). Rows whose exact `1/Lf` sits within 2^-13 of an f16 midpoint
   land below it after perturbation and round down — "RTZ-like" without any RTZ
   conversion. The 33-fixture sweep shows one sharp threshold at `2^-13`; identical on
-  Mesa 23.2.1 and 25.2.8. Whether Intel Mesa / NVIDIA show the same threshold is
-  unverified (no such GPU on the AMD host); ACO disassembly remains optional
-  confirmation.
+  Mesa 23.2.1 and 25.2.8. Intel Mesa / NVIDIA show the **same threshold
+  bit-identically** (2026-12-26, §8.15: 33/33 rows, same 9 RNE / 24 TRUNC split,
+  same `[1.187e-4, 1.501e-4]` gap); ACO disassembly remains optional confirmation.
 - **B3**: hardware-independent — an empty loop yields zeros on every device.
 - **B4**: the *magnitude* is platform-dependent (NVIDIA 1.1105042695999146 vs AMD
   scalar 1.060546875; the 780M cm1 module produces its own per-fixture values) because
@@ -788,14 +788,16 @@ anomaly at one instruction site: the `OpFConvert %half` of the reciprocal.
    2^-13 of an f16 midpoint: perturbed below it, they round down, masquerading as
    truncation. True RTZ conversion is ruled out (it would predict RTZ on all 33).
    This also explains the original 22-row campaign: `neg`/`negswap`/`negv21` are all
-   `[0,-2]` (`rel = 7.25e-5 < 2^-13`). **Still unverified**: whether Intel Mesa and
-   NVIDIA show the same 2^-13 threshold (no such GPU on the AMD host); their rows are
-   consistent with it. ACO disassembly of the division site remains optional
-   confirmation.
+   `[0,-2]` (`rel = 7.25e-5 < 2^-13`). **Cross-vendor confirmed (2026-12-26,
+   §8.15)**: Intel Mesa (ANV) and NVIDIA proprietary show the same 2^-13 threshold
+   bit-identically (33/33 rows, same 9 RNE / 24 TRUNC split) — a vendor-specific
+   lowering bug is ruled out; the remaining question is spec-forced vs modelling
+   assumption (discriminating test: sweep `Lf` itself around f16 midpoints).
+   ACO disassembly of the division site remains optional confirmation.
 
 **Lean theorems (chain).** Exact-`Rat` value semantics (`ASSUMPTIONS.md` §5) + `RunModel_eq_SpecFA_concrete` define the RNE expectation the device violates. **No theorem resolves B2** — the FP envelope (`RunFP`/`tolerance`) is `[open]` (§6); B2 is the empirical evidence for why it must be closed.
 
-**Hardware model.** Three stacks / two vendors agree on the same value → the anomaly rides the shared emitted sequence, not one vendor's hardware. On RADV the owning layer is now identified: the ACO lowering of `OpFDiv 1.0/Lf` uses an approximate reciprocal at ~2^-13 relative precision (systematically low), and the subsequent f32→f16 conversion is correct RNE — the device is not violating RTE, the *reciprocal value* feeding it is perturbed. Whether Intel Mesa / NVIDIA share the same ~2^-13 reciprocal precision is unverified; their rows are consistent with it.
+**Hardware model.** Three stacks / two vendors agree on the same value → the anomaly rides the shared emitted sequence, not one vendor's hardware. On RADV the owning layer is now identified: the ACO lowering of `OpFDiv 1.0/Lf` uses an approximate reciprocal at ~2^-13 relative precision (systematically low), and the subsequent f32→f16 conversion is correct RNE — the device is not violating RTE, the *reciprocal value* feeding it is perturbed. Intel Mesa / NVIDIA share the same ~2^-13 reciprocal precision bit-identically (§8.15, 2026-12-26).
 
 **Why the code is wrong.** The emitted sequence asks for an IEEE-exact f32 reciprocal
 and an RTE f16 conversion; on RADV the division is lowered to an approximate

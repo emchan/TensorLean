@@ -11,9 +11,12 @@ exploration/audit dimension and cross-links.
       the f32 reciprocal `1/Lf` is computed at ~2^-13 relative precision (approximate
       reciprocal). 33-fixture sweep: sharp threshold at rel ≈ 2^-13 (gap
       `[1.187e-4, 1.501e-4]` contains `2^-13 = 1.2207e-4`), bit-identical on Mesa
-      23.2.1 + 25.2.8; `spir-v/run_amd_radv_b2_sweep_in_podman.sh`. Open residue:
-      confirm the same threshold on Intel Mesa / NVIDIA (no such GPU on this host) and
-      optionally dump the ACO lowering of the division site.
+      23.2.1 + 25.2.8; `spir-v/run_amd_radv_b2_sweep_in_podman.sh`). **Cross-vendor
+      confirmed (2026-12-26, §8.15):** the same 33-fixture sweep on Intel ANV +
+      NVIDIA proprietary is bit-identical — vendor-specific bug ruled out. Open
+      residue: the discriminating test (sweep `Lf` itself around f16 midpoints:
+      spec-forced vs modelling assumption) and optionally the ACO disassembly of
+      the division site.
 - [ ] Scalar path full properties: bounds/index safety, shared-memory DRF/barrier ordering,
       termination, functional equivalence to `SpecFA` (online-softmax invariant), numeric tolerance
       (PROGRESS §6 item 611).

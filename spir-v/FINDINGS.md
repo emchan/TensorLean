@@ -983,6 +983,8 @@ reciprocal), underestimating.**
 - Unverified here: whether Intel Mesa and NVIDIA show the same 2^-13 threshold
   (no such GPU on this machine); the original B2 rows are consistent with it.
   ACO disassembly of the division site remains optional confirmation.
+  **(Superseded 2026-12-26 by §8.15: Intel ANV ≡ NVIDIA ≡ RADV bit-identical,
+  33/33 rows.)**
 
 **2. B4/B5 kit regression: `bugs-reproduced/test7_ggml_vulkan_scalar.py`
 (new, wired into `run_all.sh`).**
