@@ -42,90 +42,82 @@ In our [paper](https://arxiv.org/abs/2612.05654), TensorLean evaluated all 143 k
 | [LinkedIn Liger Kernel](https://github.com/linkedin/Liger-Kernel) | 88 | 1,762 | 1,073 | 689 | 15 |
 | Total | 143 | 2,078 | 1,180 | 888 | 66 |
 
-## Correctness Bugs Found by TensorLean
+## Correctness Bugs Found During Verification
 
-Below, we share 78 correctness bugs found by TensorLean across FlashAttention-2/-3/-4, DeepGEMM, FlashInfer, Liger Kernel, Triton, TileLang, and TileOPs. All have been reported to developers.
+Below, we share 132 correctness bugs found during verification with TensorLean across FlashAttention-2/-3/-4, DeepGEMM, FlashInfer, Liger Kernel, Triton, TileLang, and TileOPs. All have been reported to developers.
 
-| Library | Issue / PR | Bug Type | Bug Description |
-|---|---|---|---|
-| [FlashAttention‑4](https://github.com/Dao-AILab/flash-attention) | [#3165](https://github.com/Dao-AILab/flash-attention/issues/3165) | Memory access error | `flash_attn_varlen_func` with a paged KV cache whose page table has no column crashes with an illegal memory access (SM90) |
-|  | [#3166](https://github.com/Dao-AILab/flash-attention/issues/3166) | Numerical bug, Memory access error, Undefined behavior | Paged KV cache with `page_table.shape[1] * page_size >= 2**31` crashes with an illegal memory access (SM90): the forward kernel's key count overflows 32 bits |
-|  | [#3195](https://github.com/Dao-AILab/flash-attention/issues/3195) / [#3196](https://github.com/Dao-AILab/flash-attention/pull/3196) | Data race | `compute_block_sparsity`: data race on `reduction_buffer` can drop blocks with unmasked keys |
-|  | [#3197](https://github.com/Dao-AILab/flash-attention/issues/3197) | Undefined behavior | SM100 backward and MLA forward initialize mbarriers from every lane of a warp (`mbarrier_init` without `elect_one`) |
-|  | [#3208](https://github.com/Dao-AILab/flash-attention/pull/3208) | Data race | Latent data race in the sparse MLA backward's `dKGemmKernel` (SM100): missing `tcgen05.wait::ld` before the accumulator is released to the MMA warp |
-|  | [#3258](https://github.com/Dao-AILab/flash-attention/pull/3258) | Incorrect algorithm implementation | Dangling `mbarrier.arrive.expect_tx` on `pipeline_q` full barrier at load-warp exit in `FlashAttentionForwardSm100` |
-|  | [#3260](https://github.com/Dao-AILab/flash-attention/issues/3260) | Memory access error | `dQdQvGemmKernelH64` (SM100): missing `fence.proxy.async.shared::cta` between `cp.async` loads of `sK`/`sV` and `tcgen05.mma` |
-|  | [#3261](https://github.com/Dao-AILab/flash-attention/issues/3261) | Data race | Latent TMEM data race in `FlashAttentionForwardSm100`: epilogue releases TMEM `O` to the MMA warp without `tcgen05.wait::ld` |
-|  | [#3262](https://github.com/Dao-AILab/flash-attention/issues/3262) | Data race | Latent TMEM data race in `FlashAttentionMLAForward1CtaSm100`: `correction_rescale` releases `O` after `tcgen05.st` without `tcgen05.wait::st` |
-|  | [#3264](https://github.com/Dao-AILab/flash-attention/issues/3264) | Non-termination, Undefined behavior | Nested `barrier.cluster.arrive`/`wait` in 2-CTA `FlashAttentionMLAForwardSm100` and `FlashAttentionSparseMLABackwardSm100` |
-| [FlashAttention‑3](https://github.com/Dao-AILab/flash-attention) | [#3014](https://github.com/Dao-AILab/flash-attention/issues/3014) / [#3015](https://github.com/Dao-AILab/flash-attention/pull/3015) | Memory access error | Silent data corruption of KV cache in `flash_attn_with_kvcache` with non-interleaved rotary (head dim not 64/96/128/192/256) |
-|  | [#3104](https://github.com/Dao-AILab/flash-attention/issues/3104) / [#3105](https://github.com/Dao-AILab/flash-attention/pull/3105) | Uninitialized memory, Memory access error, Data race | Cross-CTA data race and incorrect output and `softmax_lse` in split-KV `flash_attn_varlen_func` with `seqused_q` but no `cu_seqlens_q` |
-|  | [#3136](https://github.com/Dao-AILab/flash-attention/issues/3136) / [#3137](https://github.com/Dao-AILab/flash-attention/pull/3137) | Uninitialized memory | `flash_attn_with_kvcache` does not append the new keys that no query attends to |
-|  | [#3138](https://github.com/Dao-AILab/flash-attention/issues/3138) | Memory access error | `flash_attn_combine` crashes with "misaligned address" on `out_partial` / `out` views that pass its checks |
-|  | [#3142](https://github.com/Dao-AILab/flash-attention/issues/3142) | Memory access error | `flash_attn_with_kvcache` with an empty page table silently out-of-bound reads, and returns a wrong result |
-|  | [#3151](https://github.com/Dao-AILab/flash-attention/issues/3151) / [#3152](https://github.com/Dao-AILab/flash-attention/pull/3152) | Memory access error, Undefined behavior | Backward: `int` overflow in the fp32 accumulators' strides, sizes and block offsets (illegal memory access at batch 2 × 32 heads × 512K tokens) |
-|  | [#3184](https://github.com/Dao-AILab/flash-attention/issues/3184) | Undefined behavior | `prepare_varlen_num_blocks_kernel` divides by zero when no batch has a key |
-|  | [#3192](https://github.com/Dao-AILab/flash-attention/issues/3192) | Undefined behavior | Combine: `int` overflow in `ceil_div(seqlen * num_heads, kBlockM)` leaves `out` and `softmax_lse` unwritten, with no error |
-|  | [#3193](https://github.com/Dao-AILab/flash-attention/issues/3193) | Non-termination | Latent deadlock in the Hopper forward kernel: missing `__syncwarp()` after the producer warp's `barrier_O.wait` |
-|  | [#3194](https://github.com/Dao-AILab/flash-attention/issues/3194) | Uninitialized memory, Undefined behavior | `flash_attn_combine` silently returns without writing `out` or `softmax_lse` when its kernel fails to launch (e.g. batch size > 65535) |
-|  | [#3236](https://github.com/Dao-AILab/flash-attention/issues/3236) / [#3237](https://github.com/Dao-AILab/flash-attention/pull/3237) | Incorrect algorithm implementation, Uninitialized memory | Backward ignores `seqused_q` and `seqused_k` when `cu_seqlens_q` and `cu_seqlens_k` are not given: wrong `dQ`, NaN `dK` and `dV` |
-|  | [#3243](https://github.com/Dao-AILab/flash-attention/issues/3243) | Uninitialized memory | Standalone `flash_attn_combine` returns immediately without writing `out` or `softmax_lse` when `num_splits == 1` |
-|  | [#3269](https://github.com/Dao-AILab/flash-attention/issues/3269) | Numerical bug, Memory access error, Undefined behavior | Paged KV cache signed 32-bit `int` overflow in `seqlen_k` and `ceil_div(seqlen_k, kBlockN)` near 2^31 tokens |
-|  | [#3270](https://github.com/Dao-AILab/flash-attention/pull/3270) | Memory access error, Undefined behavior | 32-bit `int` overflow in `stride_LSE`, `stride_LSE_log2`, and `stride_dPsum` batch strides (`h * seqlen_q >= 2^31`) causes out-of-bounds reads and writes |
-| [FlashAttention‑2](https://github.com/Dao-AILab/flash-attention) | [#3001](https://github.com/Dao-AILab/flash-attention/pull/3001) | Incorrect algorithm implementation, Numerical bug | Incorrect `softmax_lse` of causal ALiBi attention in `flash_fwd_kernel` and `flash_fwd_splitkv_kernel` |
-|  | [#3004](https://github.com/Dao-AILab/flash-attention/pull/3004) | Uninitialized memory, Memory access error | Memory corruption and incorrect `softmax_lse` when `flash_fwd_splitkv_kernel` early returns |
-|  | [#3039](https://github.com/Dao-AILab/flash-attention/issues/3039) / [#3040](https://github.com/Dao-AILab/flash-attention/pull/3040) | Memory access error | Incorrect `softmax_lse` from `flash_attn_varlen_func` in GQA decoding with paged KV |
-|  | [#3075](https://github.com/Dao-AILab/flash-attention/issues/3075) | Memory access error | `flash_attn_with_kvcache`: wrong output with `cache_leftpad` and no `cache_seqlens` (even-MN kernels attend past each sequence's end) |
-|  | [#3096](https://github.com/Dao-AILab/flash-attention/issues/3096) | Numerical bug, Memory access error | 32-bit offsets overflow: the LSE, the split-KV accumulators, the split-KV key/value step, the combine kernel's rows |
-|  | [#3097](https://github.com/Dao-AILab/flash-attention/issues/3097) | Memory access error | `flash_attn_with_kvcache`: the length of `cache_batch_idx` is not checked |
-|  | [#3162](https://github.com/Dao-AILab/flash-attention/issues/3162) | Numerical bug, Memory access error | 32-bit offsets of `softmax_d` and `softmax_lse` overflow in the backward kernels and the forward kernel |
-|  | [#3190](https://github.com/Dao-AILab/flash-attention/issues/3190) | Memory access error | The split-KV combine kernel stores `softmax_lse` past its end when `b * h * seqlen_q` is not a multiple of its block size |
-|  | [#3191](https://github.com/Dao-AILab/flash-attention/issues/3191) | Numerical bug | `out` is NaN and `softmax_lse` is `inf` in rows with a masked key when `softmax_scale` is not positive or is below ~8.15e-39 |
-|  | [#3238](https://github.com/Dao-AILab/flash-attention/issues/3238) | Memory access error, Undefined behavior | 32-bit `int` row-stride backward steps and `dQaccum` / `dKVaccum` strides overflow in `flash_bwd_kernel.h` and `flash_bwd_preprocess_kernel.h` |
-|  | [#3239](https://github.com/Dao-AILab/flash-attention/issues/3239) | Uninitialized memory | `flash_attn_with_kvcache` silently fails to append new K/V rows outside the query attention window |
-|  | [#3245](https://github.com/Dao-AILab/flash-attention/issues/3245) | Uninitialized memory, Memory access error, Undefined behavior | 32-bit `int` row offsets, copy/write bounds, LSE strides, and launch grid overflow in `flash_fwd_splitkv_combine_kernel` |
-|  | [#3246](https://github.com/Dao-AILab/flash-attention/issues/3246) | Memory access error | `flash_attn_varlen_func` reads `block_table` out of bounds and falls back to unpaged mode on a 0-column `block_table` |
-|  | [#3257](https://github.com/Dao-AILab/flash-attention/issues/3257) | Incorrect algorithm implementation, Memory access error | `flash_attn_with_kvcache` checks `seqlen_q <= seqlen_k` instead of `seqlen_knew <= seqlen_k`, rejecting valid GQA decode and missing oversized `k_new` |
-|  | [#3259](https://github.com/Dao-AILab/flash-attention/issues/3259) | Memory access error | Unpaged `flash_attn_with_kvcache` accesses out of bounds when `cache_seqlens` exceeds the KV-cache length |
-|  | [#3266](https://github.com/Dao-AILab/flash-attention/issues/3266) | Numerical bug, Memory access error, Undefined behavior | Paged KV cache signed 32-bit `int` overflow in `seqlen_k` and `ceil_div` |
-|  | [#3267](https://github.com/Dao-AILab/flash-attention/issues/3267) | Incorrect algorithm implementation | Forward attention launches an invalid `grid.x == 0` kernel instead of returning an empty tensor when `seqlen_q == 0` |
-|  | [#3278](https://github.com/Dao-AILab/flash-attention/issues/3278) | Incorrect algorithm implementation, Uninitialized memory | Backward attention fails to handle `seqlen_k == 0` when `seqlen_q > 0` |
-|  | [#3279](https://github.com/Dao-AILab/flash-attention/issues/3279) | Memory access error, Undefined behavior | `head_dim == 0` bypasses host checks and crashes the backward kernel with an illegal memory access |
-| [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) | [#476](https://github.com/deepseek-ai/DeepGEMM/issues/476) / [#477](https://github.com/deepseek-ai/DeepGEMM/pull/477) | Incorrect algorithm implementation | SM90 `fp8_einsum("bhr,hdr->bhd", a, b, d, c)` silently drops `c` and returns `a @ b.T` |
-|  | [#490](https://github.com/deepseek-ai/DeepGEMM/issues/490) | Numerical bug, Memory access error | 32-bit scale indices wrap in `pack_fp32_into_ue8m0` (reads) and `transpose_fp32` (writes) |
-|  | [#514](https://github.com/deepseek-ai/DeepGEMM/issues/514) / [#515](https://github.com/deepseek-ai/DeepGEMM/pull/515) | Memory access error, Data race | SM90 masked grouped GEMMs write a group's partial last M block into the next group's rows, racing with that group's stores (wrong `d` when `M` is not a multiple of `BLOCK_M`) |
-|  | [#518](https://github.com/deepseek-ai/DeepGEMM/issues/518) | Memory access error | `smxx_layout` kernels (`transpose_fp32`, `transpose_and_pack_fp32_into_ue8m0`, `pack_fp32_into_ue8m0`) crash with `CUDA_ERROR_MISALIGNED_ADDRESS` on valid contiguous scale-factor slices whose `data_ptr()` is not 16-byte aligned |
-|  | [#524](https://github.com/deepseek-ai/DeepGEMM/issues/524) | Memory access error | SM90 `fp8_fp4_mqa_logits` reads up to 12 bytes past `kv_sf` when `seq_len_kv % 4 != 0` |
-|  | [#528](https://github.com/deepseek-ai/DeepGEMM/issues/528) | Data race | Latent data race in SM100 MQA logits: zero-split tasks issue `tcgen05.cp` without `tcgen05.commit` |
-|  | [#530](https://github.com/deepseek-ai/DeepGEMM/issues/530) | Memory access error | SM90 `fp8_fp4_paged_mqa_logits` and metadata kernels read out of bounds when all `context_lens == 0` |
-|  | [#532](https://github.com/deepseek-ai/DeepGEMM/pull/532) | Numerical bug, Memory access error, Data race | 32-bit unsigned index overflow on `sqr_sum` in SM90/SM100 `tf32_hc_prenorm_gemm` when `num_splits * m > 2^32` |
-|  | [#595](https://github.com/deepseek-ai/DeepGEMM/pull/595) | Data race | Latent cross-CTA WAR race on SM100 MegaMoE L1/L2 ring-buffer reuse: missing release and `fence.proxy.async.global` |
-| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | [#11239](https://github.com/flashinfer-ai/flashinfer/issues/11239) | Incorrect algorithm implementation | SM100 Mamba `selective_state_update` ignores `dst_state_batch_indices` and `num_accepted_tokens` at batch size >= 32 under `algorithm="auto"` |
-|  | [#11240](https://github.com/flashinfer-ai/flashinfer/issues/11240) | Memory access error | CUTLASS MLA `run()` uses width as row stride for sliced `page_table` views, returning wrong results |
-|  | [#11241](https://github.com/flashinfer-ai/flashinfer/issues/11241) | Numerical bug | SM100 `group_gemm_fp8_nt_groupwise` with 128-row scales applies the wrong scale block when a group starts inside a 128-row block |
-|  | [#11242](https://github.com/flashinfer-ai/flashinfer/issues/11242) | Memory access error | Fused DiT LayerNorm ignores the 3D batch stride of sliced `gate` views, reading gate rows from the wrong batch |
-|  | [#11243](https://github.com/flashinfer-ai/flashinfer/issues/11243) | Memory access error | `concat_mla_k` shifts head stride by `>> 2` without checking alignment, producing wrong rows when `k_nope.stride(1)` is not a multiple of 4 |
-| [Triton](https://github.com/triton-lang/triton) | [#12226](https://github.com/triton-lang/triton/pull/12226) | Numerical bug | FP16 underflow and overflow of E8M0 scales in `_upcast_from_mxfp` |
-| [TileLang](https://github.com/tile-ai/tilelang) | [#2699](https://github.com/tile-ai/tilelang/issues/2699) / [#2700](https://github.com/tile-ai/tilelang/pull/2700) | Data race, Miscompilation | `ThreadSync` missed `st.bulk`, causing a data race and wrong result in `chunk_intra_token_parallel` kernel on Blackwell (`sm_120`) |
-|  | [#2703](https://github.com/tile-ai/tilelang/issues/2703) | Data race, Miscompilation | `ThreadSync` missed `st.bulk`, causing a data race and wrong result in `deepseek_nsa_mean_pooling_fwd` kernel from `TileOPs` on Blackwell (`sm_120`) |
-| [Liger Kernel](https://github.com/linkedin/Liger-Kernel) | [#1525](https://github.com/linkedin/Liger-Kernel/pull/1525) | Incorrect algorithm implementation, Numerical bug | RuntimeError on rows wider than 65536 and NaN in `_softmax_multi_block_forward_kernel` |
-|  | [#1570](https://github.com/linkedin/Liger-Kernel/issues/1570) | Numerical bug, Memory access error | Experimental embedding kernels overflow int32 row offsets (illegal memory access past 2^31 output elements) |
-|  | [#1573](https://github.com/linkedin/Liger-Kernel/issues/1573) | Numerical bug, Memory access error, Non-termination | Row loops `for i in range(0, n_cols, BLOCK_SIZE)` wrap their int32 counter when `n_cols` is just below 2^31 (non-terminating loop and illegal memory access) |
-|  | [#1658](https://github.com/linkedin/Liger-Kernel/issues/1658) | Numerical bug, Uninitialized memory, Memory access error | `_l2_swizzle` in `mlp.py` counts tiles in int32 (wrong tile mapping when `S` or `hidden_dim` is within a block of 2^31) |
-|  | [#1659](https://github.com/linkedin/Liger-Kernel/issues/1659) | Numerical bug, Memory access error | Multi-token attention mask kernels overflow int32 batch offsets (`batch_id * stride_b`) past 2^31 |
-|  | [#1660](https://github.com/linkedin/Liger-Kernel/issues/1660) | Numerical bug | Cross entropy, fused CE+TVD and GRPO's log-softmax return NaN when a row's first block of logits is all `-inf` |
-|  | [#1661](https://github.com/linkedin/Liger-Kernel/issues/1661) | Numerical bug | Vocab-parallel CE treats every target of the rank whose shard crosses 2^31 as off-rank (`vocab_start + n_cols` wraps in int32) |
-|  | [#1692](https://github.com/linkedin/Liger-Kernel/issues/1692) | Numerical bug, Memory access error | GroupNorm kernels overflow int32 sample offsets (`batch_idx * X_row_stride`) past 2^31 elements |
-|  | [#1693](https://github.com/linkedin/Liger-Kernel/issues/1693) | Numerical bug, Memory access error | Qwen2-VL M-RoPE kernel overflows int32 cos/sin section offset (`bs * sl * hd`) at 2^31 elements |
-|  | [#1727](https://github.com/linkedin/Liger-Kernel/issues/1727) | Numerical bug, Memory access error | Experimental `mm_int8int2` matmul kernel overflows int32 row offsets past 2^31 elements |
-|  | [#1728](https://github.com/linkedin/Liger-Kernel/issues/1728) | Memory access error | Fused neighborhood attention and mask kernels overflow int32 batch, head, and row offsets past 2^31 |
-|  | [#1729](https://github.com/linkedin/Liger-Kernel/issues/1729) | Memory access error | mHC Sinkhorn forward and backward kernels overflow int32 `pid * stride_hn` offsets past 2^31 |
-|  | [#1730](https://github.com/linkedin/Liger-Kernel/issues/1730) | Numerical bug, Memory access error | `_triton_rope` overflows int32 batch offset (`sl * cos_row_stride`) when `cos_bs > 1` |
-|  | [#1731](https://github.com/linkedin/Liger-Kernel/issues/1731) | Numerical bug, Memory access error, Non-termination | Fused MoE kernels overflow int32 token/expert strides and loop bounds in `fused_moe_kernels.py` |
-|  | [#1733](https://github.com/linkedin/Liger-Kernel/issues/1733) | Numerical bug, Memory access error | `_attn_res_fwd_kernel` and `_attn_res_bwd_kernel` overflow int32 block offsets (`i * n_tokens`) past 2^31 |
-| [TileOPs](https://github.com/tile-ai/TileOPs) | [#1584](https://github.com/tile-ai/TileOPs/issues/1584) | Data race | `MHCPostKernel`: shared-memory write-write race due to wrong stride in `x_out_shared` indexing |
-|  | [#1727](https://github.com/tile-ai/TileOPs/issues/1727) / [#1728](https://github.com/tile-ai/TileOPs/pull/1728) | Data race | `BatchNormFwdTrainKernel`: intra-block global memory read-write race caused by missing barrier |
-|  | [#1729](https://github.com/tile-ai/TileOPs/issues/1729) / [#1730](https://github.com/tile-ai/TileOPs/pull/1730) | Data race | `EngramGateConvBwdKernel`: inter-block global memory read-write race |
+| Library | Kernel | Unique Bugs Found (132 Total) |
+|---|---|---|
+| [FlashAttention‑4](https://github.com/Dao-AILab/flash-attention) | FlashAttentionForwardSm90 | [#3165](https://github.com/Dao-AILab/flash-attention/issues/3165), [#3166](https://github.com/Dao-AILab/flash-attention/issues/3166) |
+|  | FlashAttentionForwardSm100 | [#3258](https://github.com/Dao-AILab/flash-attention/pull/3258), [#3261](https://github.com/Dao-AILab/flash-attention/issues/3261) |
+|  | FlashAttentionMLAForward1CtaSm100 | [#3262](https://github.com/Dao-AILab/flash-attention/issues/3262) |
+|  | FlashAttentionMLAForwardSm100 / FlashAttentionSparseMLABackwardSm100 | [#3264](https://github.com/Dao-AILab/flash-attention/issues/3264) |
+|  | FlashAttentionBackwardSm100 / FlashAttentionMLAForward\*Sm100 | [#3197](https://github.com/Dao-AILab/flash-attention/issues/3197) |
+|  | dKGemmKernel | [#3208](https://github.com/Dao-AILab/flash-attention/pull/3208) |
+|  | dQdQvGemmKernelH64 | [#3260](https://github.com/Dao-AILab/flash-attention/issues/3260) |
+|  | compute\_block\_sparsity | [#3195](https://github.com/Dao-AILab/flash-attention/issues/3195) / [#3196](https://github.com/Dao-AILab/flash-attention/pull/3196) |
+| [FlashAttention‑3](https://github.com/Dao-AILab/flash-attention) | FlashAttnFwdSm90 | [#3014](https://github.com/Dao-AILab/flash-attention/issues/3014) / [#3015](https://github.com/Dao-AILab/flash-attention/pull/3015), [#3136](https://github.com/Dao-AILab/flash-attention/issues/3136) / [#3137](https://github.com/Dao-AILab/flash-attention/pull/3137), [#3142](https://github.com/Dao-AILab/flash-attention/issues/3142), [#3193](https://github.com/Dao-AILab/flash-attention/issues/3193), [#3269](https://github.com/Dao-AILab/flash-attention/issues/3269) |
+|  | FlashAttnFwdCombine | [#3104](https://github.com/Dao-AILab/flash-attention/issues/3104) / [#3105](https://github.com/Dao-AILab/flash-attention/pull/3105), [#3138](https://github.com/Dao-AILab/flash-attention/issues/3138), [#3192](https://github.com/Dao-AILab/flash-attention/issues/3192), [#3194](https://github.com/Dao-AILab/flash-attention/issues/3194), [#3243](https://github.com/Dao-AILab/flash-attention/issues/3243) |
+|  | FlashAttnBwdSm90 | [#3151](https://github.com/Dao-AILab/flash-attention/issues/3151) / [#3152](https://github.com/Dao-AILab/flash-attention/pull/3152), [#3236](https://github.com/Dao-AILab/flash-attention/issues/3236) / [#3237](https://github.com/Dao-AILab/flash-attention/pull/3237) |
+|  | FlashAttnFwd\* / FlashAttnBwd\* | [#3270](https://github.com/Dao-AILab/flash-attention/pull/3270) |
+|  | prepare\_varlen\_num\_blocks\_kernel | [#3184](https://github.com/Dao-AILab/flash-attention/issues/3184) |
+| [FlashAttention‑2](https://github.com/Dao-AILab/flash-attention) | flash\_fwd\_kernel / flash\_fwd\_splitkv\_kernel | [#3001](https://github.com/Dao-AILab/flash-attention/pull/3001), [#3075](https://github.com/Dao-AILab/flash-attention/issues/3075), [#3096](https://github.com/Dao-AILab/flash-attention/issues/3096), [#3097](https://github.com/Dao-AILab/flash-attention/issues/3097), [#3191](https://github.com/Dao-AILab/flash-attention/issues/3191), [#3257](https://github.com/Dao-AILab/flash-attention/issues/3257), [#3259](https://github.com/Dao-AILab/flash-attention/issues/3259), [#3266](https://github.com/Dao-AILab/flash-attention/issues/3266), [#3267](https://github.com/Dao-AILab/flash-attention/issues/3267) |
+|  | flash\_fwd\_splitkv\_kernel | [#3004](https://github.com/Dao-AILab/flash-attention/pull/3004), [#3039](https://github.com/Dao-AILab/flash-attention/issues/3039) / [#3040](https://github.com/Dao-AILab/flash-attention/pull/3040), [#3239](https://github.com/Dao-AILab/flash-attention/issues/3239), [#3246](https://github.com/Dao-AILab/flash-attention/issues/3246) |
+|  | flash\_fwd\_splitkv\_combine\_kernel | [#3190](https://github.com/Dao-AILab/flash-attention/issues/3190), [#3245](https://github.com/Dao-AILab/flash-attention/issues/3245) |
+|  | flash\_bwd\_\* | [#3238](https://github.com/Dao-AILab/flash-attention/issues/3238), [#3278](https://github.com/Dao-AILab/flash-attention/issues/3278), [#3279](https://github.com/Dao-AILab/flash-attention/issues/3279) |
+|  | flash\_fwd\_\* / flash\_bwd\_\* | [#3162](https://github.com/Dao-AILab/flash-attention/issues/3162) |
+| [DeepGEMM](https://github.com/deepseek-ai/DeepGEMM) | sm90\_fp8\_gemm\_1d2d | [#476](https://github.com/deepseek-ai/DeepGEMM/issues/476) / [#477](https://github.com/deepseek-ai/DeepGEMM/pull/477) |
+|  | sm90\_\*\_m\_grouped\_gemm\_nt\_masked | [#514](https://github.com/deepseek-ai/DeepGEMM/issues/514) / [#515](https://github.com/deepseek-ai/DeepGEMM/pull/515) |
+|  | sm90/sm100\_tf32\_hc\_prenorm\_gemm | [#532](https://github.com/deepseek-ai/DeepGEMM/pull/532) |
+|  | sm90\_fp8\_mqa\_logits / sm90\_fp8\_paged\_mqa\_logits | [#524](https://github.com/deepseek-ai/DeepGEMM/issues/524), [#530](https://github.com/deepseek-ai/DeepGEMM/issues/530) |
+|  | sm100\_fp8\_fp4\_mqa\_logits / sm100\_fp8\_fp4\_paged\_mqa\_logits | [#528](https://github.com/deepseek-ai/DeepGEMM/issues/528) |
+|  | sm90\_\* | [#547](https://github.com/deepseek-ai/DeepGEMM/issues/547) |
+|  | sm100\_{bf16,fp8\_fp4}\_mega\_moe\_inference | [#595](https://github.com/deepseek-ai/DeepGEMM/pull/595), [#596](https://github.com/deepseek-ai/DeepGEMM/pull/596), [#599](https://github.com/deepseek-ai/DeepGEMM/pull/599), [#600](https://github.com/deepseek-ai/DeepGEMM/pull/600), [#601](https://github.com/deepseek-ai/DeepGEMM/pull/601), [#602](https://github.com/deepseek-ai/DeepGEMM/issues/602), [#606](https://github.com/deepseek-ai/DeepGEMM/issues/606) |
+|  | smxx\_layout | [#490](https://github.com/deepseek-ai/DeepGEMM/issues/490), [#518](https://github.com/deepseek-ai/DeepGEMM/issues/518) |
+| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | BatchPrefillWith\*KVCacheKernel | [#11299](https://github.com/flashinfer-ai/flashinfer/issues/11299), [#11300](https://github.com/flashinfer-ai/flashinfer/issues/11300), [#11327](https://github.com/flashinfer-ai/flashinfer/issues/11327), [#11393](https://github.com/flashinfer-ai/flashinfer/issues/11393) |
+|  | BatchDecodeWithPagedKVCacheKernel | [#11350](https://github.com/flashinfer-ai/flashinfer/issues/11350), [#11352](https://github.com/flashinfer-ai/flashinfer/issues/11352), [#11353](https://github.com/flashinfer-ai/flashinfer/issues/11353), [#11354](https://github.com/flashinfer-ai/flashinfer/issues/11354), [#11355](https://github.com/flashinfer-ai/flashinfer/issues/11355), [#11356](https://github.com/flashinfer-ai/flashinfer/issues/11356), [#11357](https://github.com/flashinfer-ai/flashinfer/issues/11357), [#11359](https://github.com/flashinfer-ai/flashinfer/issues/11359), [#11360](https://github.com/flashinfer-ai/flashinfer/issues/11360) |
+|  | MergeState\*Kernel | [#11394](https://github.com/flashinfer-ai/flashinfer/issues/11394), [#11395](https://github.com/flashinfer-ai/flashinfer/issues/11395) |
+|  | FMHACutlassSM100 / plan\_kernel | [#11330](https://github.com/flashinfer-ai/flashinfer/issues/11330), [#11335](https://github.com/flashinfer-ai/flashinfer/issues/11335) |
+|  | qkv\_tma\_setup\_prefill | [#11333](https://github.com/flashinfer-ai/flashinfer/issues/11333) |
+|  | qkv\_tma\_setup\_decode | [#11334](https://github.com/flashinfer-ai/flashinfer/issues/11334) |
+|  | cutlass\_mla\_decode | [#11240](https://github.com/flashinfer-ai/flashinfer/issues/11240) |
+|  | ConcatMLAKKernel | [#11243](https://github.com/flashinfer-ai/flashinfer/issues/11243) |
+|  | msa\_sparse\_attention | [#11341](https://github.com/flashinfer-ai/flashinfer/issues/11341) |
+|  | nvfp4\_quantize\_append\_sparse\_mla\_cache | [#11302](https://github.com/flashinfer-ai/flashinfer/pull/11302) |
+|  | NVFP4QuantizeAppendPagedKV\*CacheKernel | [#11364](https://github.com/flashinfer-ai/flashinfer/issues/11364), [#11365](https://github.com/flashinfer-ai/flashinfer/issues/11365) |
+|  | OnlineSoftmax\*Kernel | [#11396](https://github.com/flashinfer-ai/flashinfer/issues/11396), [#11397](https://github.com/flashinfer-ai/flashinfer/issues/11397) |
+|  | TopKTopPSamplingFromProbKernel / \*SamplingFromProbKernel | [#11340](https://github.com/flashinfer-ai/flashinfer/issues/11340), [#11384](https://github.com/flashinfer-ai/flashinfer/issues/11384) |
+|  | SamplingFromLogitsKernel | [#11398](https://github.com/flashinfer-ai/flashinfer/issues/11398) |
+|  | RadixTopK\*Kernel / FilteredTopKUnifiedKernel | [#11382](https://github.com/flashinfer-ai/flashinfer/issues/11382), [#11383](https://github.com/flashinfer-ai/flashinfer/issues/11383), [#11387](https://github.com/flashinfer-ai/flashinfer/issues/11387), [#11388](https://github.com/flashinfer-ai/flashinfer/issues/11388), [#11389](https://github.com/flashinfer-ai/flashinfer/issues/11389) |
+|  | compute\_sm100\_cutlass\_group\_gemm\_args | [#11241](https://github.com/flashinfer-ai/flashinfer/issues/11241) |
+|  | fp8\_blockscale\_gemm\_sm90 | [#11345](https://github.com/flashinfer-ai/flashinfer/issues/11345) |
+|  | computeStridesTmaWarpSpecializedKernel | [#11316](https://github.com/flashinfer-ai/flashinfer/pull/11316), [#11319](https://github.com/flashinfer-ai/flashinfer/issues/11319) |
+|  | alphamoe\_nvfp4\_{aligned,routed}\_moe | [#11326](https://github.com/flashinfer-ai/flashinfer/issues/11326), [#11342](https://github.com/flashinfer-ai/flashinfer/issues/11342) |
+|  | moe\_hash\_topk\_fused | [#11346](https://github.com/flashinfer-ai/flashinfer/issues/11346) |
+|  | allToAllMetadataDevice / moveIndiceDevice | [#11344](https://github.com/flashinfer-ai/flashinfer/issues/11344) |
+|  | selective\_state\_update | [#11239](https://github.com/flashinfer-ai/flashinfer/issues/11239), [#11303](https://github.com/flashinfer-ai/flashinfer/pull/11303), [#11317](https://github.com/flashinfer-ai/flashinfer/issues/11317), [#11328](https://github.com/flashinfer-ai/flashinfer/issues/11328), [#11337](https://github.com/flashinfer-ai/flashinfer/issues/11337), [#11339](https://github.com/flashinfer-ai/flashinfer/issues/11339), [#11343](https://github.com/flashinfer-ai/flashinfer/issues/11343) |
+|  | fused\_dit\_\* | [#11242](https://github.com/flashinfer-ai/flashinfer/issues/11242), [#11318](https://github.com/flashinfer-ai/flashinfer/issues/11318) |
+| [Triton](https://github.com/triton-lang/triton) | \_upcast\_from\_mxfp | [#12226](https://github.com/triton-lang/triton/pull/12226) |
+| [TileLang](https://github.com/tile-ai/tilelang) | chunk\_intra\_token\_parallel | [#2699](https://github.com/tile-ai/tilelang/issues/2699) / [#2700](https://github.com/tile-ai/tilelang/pull/2700) |
+|  | deepseek\_nsa\_mean\_pooling\_fwd | [#2703](https://github.com/tile-ai/tilelang/issues/2703) |
+| [Liger Kernel](https://github.com/linkedin/Liger-Kernel) | \_attn\_res\_{fwd,bwd}\_kernel | [#1733](https://github.com/linkedin/Liger-Kernel/issues/1733) |
+|  | \_mask\_{fwd,bwd}\_kernel | [#1659](https://github.com/linkedin/Liger-Kernel/issues/1659) |
+|  | \_neighborhood\_mask\_kernel | [#1728](https://github.com/linkedin/Liger-Kernel/issues/1728) |
+|  | \_triton\_rope | [#1730](https://github.com/linkedin/Liger-Kernel/issues/1730) |
+|  | \_qwen2vl\_mrope\_kernel | [#1693](https://github.com/linkedin/Liger-Kernel/issues/1693) |
+|  | \_softmax\_multi\_block\_forward\_kernel | [#1525](https://github.com/linkedin/Liger-Kernel/pull/1525) |
+|  | \_group\_norm\_\*\_kernel | [#1692](https://github.com/linkedin/Liger-Kernel/issues/1692) |
+|  | \_mhc\_\*\_sinkhorn\_\*\_kernel | [#1729](https://github.com/linkedin/Liger-Kernel/issues/1729) |
+|  | liger\_cross\_entropy\_kernel / group\_norm / kl\_div / jsd | [#1573](https://github.com/linkedin/Liger-Kernel/issues/1573) |
+|  | liger\_cross\_entropy\_kernel / fused\_ce\_tvd / grpo | [#1660](https://github.com/linkedin/Liger-Kernel/issues/1660) |
+|  | liger\_vocab\_parallel\_ce\_{forward,backward}\_kernel | [#1661](https://github.com/linkedin/Liger-Kernel/issues/1661) |
+|  | \_swiglu\_kernel\_\* | [#1658](https://github.com/linkedin/Liger-Kernel/issues/1658) |
+|  | matmul\_kernel (mm\_int8int2.py) | [#1727](https://github.com/linkedin/Liger-Kernel/issues/1727) |
+|  | fused\_moe\_kernels.py | [#1731](https://github.com/linkedin/Liger-Kernel/issues/1731) |
+|  | embedding\_{forward,backward}\_kernel | [#1570](https://github.com/linkedin/Liger-Kernel/issues/1570) |
+| [TileOPs](https://github.com/tile-ai/TileOPs) | BatchNormFwdTrainKernel | [#1727](https://github.com/tile-ai/TileOPs/issues/1727) / [#1728](https://github.com/tile-ai/TileOPs/pull/1728) |
+|  | EngramGateConvBwdKernel | [#1729](https://github.com/tile-ai/TileOPs/issues/1729) / [#1730](https://github.com/tile-ai/TileOPs/pull/1730) |
+|  | MHCPostKernel | [#1584](https://github.com/tile-ai/TileOPs/issues/1584) |
 
 ## Citation
 
