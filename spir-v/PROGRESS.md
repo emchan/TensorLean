@@ -22,7 +22,7 @@ limit, not a gap); "not run" = path exists but the fixture/campaign has not been
 | A4 xFormers `unbind` strides (CPU) | ✅ 3/3 (CPU) | ✅ 3/3 (CPU) | ✅ 3/3 (CPU) |
 | A5 Sage quant-scale 0/0 | n/a | ✅ A5a (A5b not triggered) | [SKIPPED] no CUDA |
 | B1 f16-store on f32 path | ✅ | ✅ | ✅ |
-| B2 `Lfrcp` rounding anomaly | ✅ | ✅ | ✅ (Mesa 23.2.1 + 25.2.8; ≡ Intel ≡ NVIDIA bit-identical, §8.15) |
+| B2 `Lfrcp` rounding anomaly | ✅ | ✅ | ✅ (Mesa 23.2.1 + 25.2.8; ≡ Intel ≡ NVIDIA bit-identical, §8.15; mechanism decomposed — all instructions correct, ~2^-13 is data-side `Lf`, §8.16) |
 | B3 `split_kv=0` zeros | ✅ | ✅ | ✅ |
 | B4 KV overrun (`KV % Bc != 0`) | not run | ✅ scalar + cm2 | ✅ scalar + cm1 (cm2 not runnable on RADV; §8.14) |
 | B5 `nek2>neq2` div0 UB | not run | ✅ reproducible `VK_ERROR_DEVICE_LOST` | UB present, no wedge — scalar + cm1 (driver-specific) |

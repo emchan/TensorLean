@@ -109,7 +109,7 @@ round-trip ≤ scale/2.
   (`flash_attn.comp:189,821`). Error up to **8616 f32-ULPs** vs f64-correct.
 - **code** ✅ source · **repro** ✅ all dumps (grid check) — not yet reported upstream.
 
-### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M), ROOT CAUSE CHARACTERIZED ON RADV (§8.13)**
+### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M); mechanism decomposition: all instructions correctly rounded, the ~2^-13 is data-side (§8.13, §8.16)**
 - `[0,-2]`-score rows take an RTZ-like value (position 1048.576 → 1048) while 19 other
   rows (incl. near-halfway .905/.99) prove RNE on the same instruction; **bit-identical on
   Mesa/Intel, Mesa/AMD RADV (780M) and NVIDIA proprietary**; narrowed: the Q8 dequant
@@ -129,6 +129,20 @@ round-trip ≤ scale/2.
   gap. Three independent compiler stacks cannot share a lowering bug: the ~2^-13
   behaviour is fixed by the shared SPIR-V/spec semantics or by a modelling assumption,
   not by any one vendor.
+- **Mechanism decomposition (2026-12-29, `FINDINGS.md` §8.16):** a probe that measures
+  each suspect instruction as an explicit function of its input shows **every instruction
+  in the B2 path is correctly rounded in isolation** — OpFDiv ~90% exact with 1-ulp
+  errors in *both* directions (no systematic bias, so the §8.13 "approximate reciprocal,
+  systematically low" wording is superseded), OpFConvert f32→f16 always RNE (0 TRUNC /
+  0 NEITHER over ~35k inputs incl. every f16 midpoint), OpExtInst Exp2 97.8% exact with
+  1-ulp mixed-direction errors, OpVectorTimesScalar correct (end-to-end ch3 = RNE
+  prediction on all 68 family rows). Yet the fixtures still split 28 RNE / 40 TZ. The
+  ~2^-13 effective-reciprocal precision is therefore **not an instruction property**; it
+  is a property of the **value** the normalize path receives — the accumulated `Lf`. The
+  device's effective `Lf` must differ from the model's nominal `Lf` by ~2^-13 relative.
+  Open residue: the exact source of that `Lf` perturbation (candidates: f16 `Pf` values,
+  the `M`/score computation, or the fixture's nominal-`Lf` modelling assumption); needs a
+  probe that dumps the shader's internal `Lf`.
 - **repro** ✅ device dumps + fixtures — every diagnostic row (`neg`, `negswap`,
   `negv21`, `disc1`-`disc4`, `ndisc1`-`ndisc3`) is regenerable from tracked code via
   `live/mkfixtures.py` (rows added 2026-12-24; the originals were untracked
@@ -380,7 +394,7 @@ matches reality — but that changes ggml's public behavior, so the widen-first 
 preferred. Report to ggml upstream using `bugs-reproduced/test6_ggml_vulkan.py` as the
 minimal repro (it demonstrates the f16 grid on both Intel and NVIDIA).
 
-### B2 — Lfrcp rounding anomaly (root cause characterized on RADV: ~2^-13 approximate reciprocal; conversion is RNE)
+### B2 — Lfrcp rounding anomaly (~2^-13 is **data-side**: the accumulated `Lf` is perturbed, not the reciprocal *instruction* — §8.13, §8.16)
 1. **Immediate**: ship `bugs-reproduced/test6_ggml_vulkan.py` (+ `test7` for B4/B5)
    as the minimal cross-vendor repro and report to Mesa (RADV) — the 780M sweep
    (`FINDINGS.md` §8.13) shows the reciprocal `1/Lf` is computed at ~2^-13

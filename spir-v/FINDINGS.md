@@ -974,6 +974,12 @@ reciprocal), underestimating.**
   `[1.187e-4, 1.501e-4]`.
 - Interpretation: RADV lowers `1.0/Lf` to an approximate reciprocal with ~13
   bits of precision (systematically low), then converts to f16 with correct RNE.
+  **(Refined 2026-12-29 by §8.16: a direct instruction-level probe shows the
+  reciprocal *instruction* (`OpFDiv`) is correctly rounded — ~90% exact, 1-ulp
+  errors in both directions, no systematic bias. The ~2^-13 therefore rides on
+  the *reciprocand*: the device's accumulated `Lf` differs from the model's
+  nominal `Lf` by ~2^-13 relative. The threshold behaviour below stands; the
+  locus moves from the reciprocal instruction to the `Lf` value.)**
   The "RTZ-like" rows are precisely those whose exact reciprocal sits within
   2^-13 relative of an f16 midpoint: after the perturbation it lands below the
   midpoint and rounds down, masquerading as truncation. This also explains the
@@ -1143,3 +1149,40 @@ twin methodology used here is layout-agnostic and does not depend on it).
   (vs the reciprocal-distance-to-midpoint axis used here); if the device's
   effective `Lf` differs from the model's by ~2^-13 relative, the threshold
   follows without any approximate-reciprocal instruction.
+
+### 8.16 B2 mechanism decomposition — every suspect instruction is correctly rounded in isolation; the ~2^-13 is data-side (2026-12-29)
+
+- Method: `spir-v/bugs-reproduced/kit/probe_rcp.s` — a mechanism-decomposition
+  probe that measures each suspect instruction of the normalize path as an
+  explicit function of its input, decoupled from the others, on the 780M (Mesa
+  25.2.8, RADV). Channels (N=4096/run, 23 runs, ~87k compared points): ch0
+  `y=1/x` (OpFDiv), convx `f16(x)` + convy `f16(y)` (OpFConvert, stored **as
+  f16** so the compiler cannot fold the round-trip), e2 `Exp2(x)` (OpExtInst
+  GLSL.std.450 — the one instruction never measured before), ch3 end-to-end
+  `f32(f16mul(Of,f16(y)))` (OpVectorTimesScalar). Inputs: the 68 family `Lf`
+  values + every f16 midpoint, every f16 normal/subnormal, midpoint±1ulp.
+- Results (`/tmp/opencode/b2-mech-mesa25/`, MESA=25):
+  - **OpFDiv (reciprocal): essentially correctly rounded** — ~90% exact; the
+    remainder 1-ulp, in **both directions** (family points low=5/high=3; mixed
+    over all sets). No systematic bias → rules out "approximate reciprocal
+    (systematically low)" (§8.13 wording) as the mechanism.
+  - **OpFConvert f32→f16: always RNE** — 0 TRUNC / 0 NEITHER across ~35k
+    inputs incl. every f16 midpoint. Rules out a truncating conversion.
+  - **OpExtInst Exp2: essentially correctly rounded** — 97.8% exact (85173 /
+    87104 non-overflow), all differences 1-ulp, mixed direction. Rules out an
+    exp2 error.
+  - **OpVectorTimesScalar (f16 mul): correct** — end-to-end ch3 equals the RNE
+    prediction on all 68 family rows.
+- Consequence: every instruction in the B2 path is correct in isolation, yet the
+  fixtures still split 28 RNE / 40 TZ. The ~2^-13 effective-reciprocal precision
+  is therefore **not an instruction property**; it is a property of the **value**
+  the normalize path receives — the accumulated `Lf`. The device's effective `Lf`
+  must differ from the model's nominal `Lf` by ~2^-13 relative, moving `1/Lf`
+  across f16 midpoints for near-midpoint rows. This reframes §8.13: the
+  reciprocal instruction is exact; the **reciprocand** is perturbed.
+- Open residue: the exact source of the ~2^-13 `Lf` perturbation. Ruled out:
+  f32 accumulation order (32-term sequential sum ≤ ~2^-19, too small), the
+  rescale path (pos family has no rescale events), exp2/conversion (proven
+  exact). Remaining candidates — the f16 `Pf` values feeding the accumulation,
+  the `M`/score computation, or the fixture's nominal-`Lf` modelling assumption —
+  require a targeted probe that dumps the shader's internal `Lf` to close.
