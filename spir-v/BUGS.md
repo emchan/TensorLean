@@ -1,6 +1,17 @@
 # BUGS.md — confirmed-bug register
 
-Every bug this project has found, with **verification status** as of 2026-12-24.
+Every bug this project has found, with **verification status** and **discovery method** as of 2026-12-24.
+
+**Discovery methods**:
+- `[Lean]` — found via machine-checked SPIR-V model (total-correctness proof divergence detector)
+- `[Audit]` — found via CPU/GPU reproduction, NumPy ports, or source inspection
+- `[Cross]` — independently rediscovered by other users before our audit
+
+Every audit-tier bug class (A, H) additionally carries a machine-checked divergence
+theorem in `spir-v/lean/SpirvFA/AuditClasses.lean` (its module docstring maps bug →
+theorem; `spir-v/lean/checks.lean` prints every theorem's axiom dependencies — all
+sorryAx-free). Per-bug detail on the **Lean** lines below.
+
 Evidence depths: *code* = source line re-checked directly · *repro* = executable
 reproduction (NumPy port, CPU, or GPU) · *independent* = third-party upstream issue
 **filed before our audit** (non-circular corroboration).
@@ -19,7 +30,7 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
 
 ## A. Attention implementations (audit, 2026-12-24)
 
-### A1. SageAttention — fully-masked rows attend to all keys — **CONFIRMED · REPRODUCED (GPU)**
+### A1. [Audit] SageAttention — fully-masked rows attend to all keys — **CONFIRMED · REPRODUCED (GPU)**
 - `sageattention/triton/attn_qk_int8_per_block.py:49,53` adds a **finite `-1.0e6`**
   mask penalty instead of `-inf`; it cancels in the online softmax (`qk - m_ij`), so a
   fully-masked row inside a partially-masked tile attends to **all** keys. Float `-inf`
@@ -30,8 +41,16 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
   documents the sibling `-inf`→NaN bug our audit did *not* claim (we under-reported this file).
 - Reachability: per-block public entry points (`sageattn_qk_int8_pv_fp16_triton`);
   upstream notes some `core.py` dispatch branches don't forward `attn_mask` at all.
+- **Lean** ✅ (`AuditClasses.lean` §1 mask-constant): class law
+  `softmax_add_const` proves the mechanism for *every* exact-`Rat` logit row —
+  shifting all logits by a finite constant leaves the softmax weights provably
+  unchanged, i.e. a finite mask penalty is not a mask (axioms: propext,
+  Classical.choice, Quot.sound); concrete witnesses `a1_fully_masked_row_is_uniform`
+  + `a1_fully_masked_row_output_not_spec_zero` (`native_decide`): the audit's
+  −10⁶ row yields uniform ¼ weights and output 1, not the spec's 0. The `-inf`→NaN
+  half leaves ℚ, where no such cancellation exists — honest obligation, not theorem.
 
-### A2. SageAttention — causal Triton OOB `k_scale` load — **CONFIRMED · REPRODUCED (GPU)**
+### A2. [Audit] SageAttention — causal Triton OOB `k_scale` load — **CONFIRMED · REPRODUCED (GPU)**
 - `attn_qk_int8_per_block_causal.py:31,40`: STAGE-2 `hi` not clamped to `kv_len`, and
   `k_scale = tl.load(K_scale_ptr)` is **unmasked** (the `k` load *is* masked) → reads past
   the scale tensor whenever `1 <= seqlen % 128 <= 64` (**including S=64**; our exhaustive
@@ -39,8 +58,14 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
 - **code** ✅ verbatim · **repro** ✅ our exhaustive index check · **independent** ✅
   [Sage#418](https://github.com/thu-ml/SageAttention/issues/418) (filed 2026-12-07, GPU
   repro: S=64 → 4096/4096 NaNs, S=128 clean; also covers the `_varlen` sibling).
+- **Lean** ✅ (`AuditClasses.lean` §2 bound/tail): `a2_k_scale_oob` — for *every*
+  `kvLen` with `kvLen % 128 ∈ [1, 64]` (the audit's trigger condition, proved for all
+  such lengths, not just the observed ones), some STAGE-2 `start_n ≥ kvLen` has its
+  `k_scale` index past the end of the buffer (witness `⟨kvLen/128, kvLen/128·128+64⟩`,
+  `omega`; axioms: propext, Quot.sound). Same ragged-tail law as B4's
+  `cm2_columns_exceed_kv`, formalised independently in two codebases.
 
-### A3. SageAttention — varlen/CUDA causal missing `qo_len == kv_len` validation — **VALIDATION GAP · REPRODUCED (GPU)**
+### A3. [Audit] SageAttention — varlen/CUDA causal missing `qo_len == kv_len` validation — **VALIDATION GAP · REPRODUCED (GPU)**
 - The non-varlen Triton causal kernel asserts the precondition
   (`attn_qk_int8_per_block_causal.py:150`); the **varlen file has zero asserts**, and
   `core.py` only states the precondition in **docstrings** (6×) — no runtime guard anywhere.
@@ -50,8 +75,14 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
   **repro** ✅ mask-table diff · **independent**: none (ours to file).
 - Classification: documented precondition + silently-wrong output = missing validation,
   not an unreported math bug.
+- **Lean** ✅ (`AuditClasses.lean` §3 validation): `a3_validation_gap` — ∃ (qo, kv)
+  admitted by the shipped validation and rejected by the spec predicate (witness
+  `⟨1, 8⟩`, the decode shape; axiom-free); `a3_decode_mask_divergence` — top-left vs
+  bottom-right row-0 masks are provably different key sets at that shape (axiom-free);
+  `a3_counts_differ` — for all `1 ≤ qo < kv` some row attends a different number of
+  keys under the two conventions (`omega`; axioms: propext, Quot.sound).
 
-### A4. xFormers — `unbind(dim=-1)` wrong strides — **CONFIRMED · REPRODUCED (CPU)**
+### A4. [Audit] xFormers — `unbind(dim=-1)` wrong strides — **CONFIRMED · REPRODUCED (CPU)**
 - `xformers/ops/unbind.py:21,66`: guard `dim > ndim` with **no negative-dim
   normalization** → `get_stack_strides`/`as_strided` with scrambled strides → silent
   wrong results (our repro: **8/12 elements wrong**), plus backward `IndexError` and
@@ -63,8 +94,15 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
   is missing and **attention ops are unavailable** (main moved to `meta-pytorch/MSLK`;
   PyPI `mslk` is an empty placeholder → plain `pip install xformers` = non-functional
   attention).
+- **Lean** ✅ (`AuditClasses.lean` §4 stride/view): the model of
+  `get_stack_strides` reproduces the *observed* buggy output digit-for-digit —
+  `a4_buggy_rotation_matches_repro` (`native_decide`: model strides for the audit's
+  repro input = `(1, 4, 1)` = measured xFormers output) and `a4_buggy_ne_intended`
+  (≠ MSLK-fixed `(4, 1, 1)`); the two source defects are theorems too:
+  `a4_guard_admits_negative`, `a4_negative_dim_never_fires` (`omega`; axioms:
+  propext, Quot.sound).
 
-### A5. SageAttention — undefined masked lanes poison quant scales — **CONFIRMED · REPRODUCED (GPU, A5a); A5b not triggered this run**
+### A5. [Audit] SageAttention — undefined masked lanes poison quant scales — **CONFIRMED · REPRODUCED (GPU, A5a); A5b not triggered this run**
 - `quant_per_block.py:39,42` (and five sibling kernels): `tl.load(..., mask=...)` with
   **no `other=`** feeds `tl.max(tl.abs(x))` — Triton documents masked-without-other lanes
   as *undefined* → tail-block scales can be inflated/NaN'd (our port: 7.9e27 or NaN vs
@@ -76,14 +114,24 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
   "source inspection, not executed in a live runtime" — same epistemic status as ours).
 - Honest caveat: **nobody has demonstrated the on-hardware garbage magnitude** —
   spec-level UB certain, empirical impact open (Tier-2 GPU execution would settle it).
+- **Lean** ✅ (`AuditClasses.lean` §5 undefined-input):
+  `a5_undefined_lane_changes_scale` — ∃ undefined-lane content that changes the
+  impl's scale (`tl.max` over all lanes, masked-out included) but not the spec's
+  (defined lanes only); witness `defined = [2/100], garbage = [10²¹]` mirrors the
+  audit's measured 7.9e27 vs 0.019 (`native_decide`; axioms: propext,
+  Classical.choice, Quot.sound, native_decide). The zero-scale/missing-epsilon half
+  (A5b) is UB, not Lean-provable — it stays a source-level contract observation.
 
-### A6. Lower-severity audit notes (not yet filed upstream — needs go-ahead)
+### A6. [Audit] Lower-severity audit notes (not yet filed upstream — needs go-ahead)
 - smooth_v mean diluted by ceil-16 padding: **up to 47 % bias at kv=17**
   (`fused.cu:334,380`); sm89 missing the LSE tile-guard that sm80/sm90 have;
   Sage CUDA int32 strides (same class as their already-fixed Triton int64 bug);
   MSLK split-k int32 page-index multiply (latent).
+- **Lean**: none yet — these are source-level/classification notes with no divergence
+  theorem per item (the int32 page-index multiply is an instance of the §2 bound/tail
+  class law; promote to a theorem only if the note is ever filed/promoted).
 
-### A7. Found independently by other users (links verified, all pre-date our audit)
+### A7. [Cross] Found independently by other users (links verified, all pre-date our audit)
 
 | Upstream issue | Reporter | Filed | What they found | Relation to our audit |
 |---|---|---|---|---|
@@ -91,6 +139,11 @@ why wrong, fix, why the fix is correct): `proof-first-principles.md`.
 | [Sage#418](https://github.com/thu-ml/SageAttention/issues/418) | cervoliu | 2026-12-07 | causal OOB `K_scale` + NaN poisoning for `1 <= kv_len%128 <= 64`, GPU repro | independently rediscovered the same condition via exhaustive index check (A2) |
 | [Sage#423](https://github.com/thu-ml/SageAttention/issues/423) | xfluxor | 2026-12-20 | missing `other=0.0` in all six quant kernels + missing epsilon (source inspection) | same root cause found independently (A5); we add NumPy-port quantification |
 | [xformers#1417](https://github.com/facebookresearch/xformers/issues/1417) | ZainnQureshii | 2026-11-11 | negative-dim `unbind`/`stack_or_none` wrong shape + backward failure, CPU repro | independently found the silent wrong-strides variant (A4c) and confirmed the `mslk` packaging trap |
+
+Independence here rests on the upstream filing dates (all pre-date our audit), not on
+Lean: the `AuditClasses.lean` theorems for these classes were built *after* our audit,
+from the same root causes, so they corroborate the mechanism but cannot be the basis of
+the independence claim.
 
 ### Checked clean (audit)
 PyTorch mem-efficient at HEAD (int64-offset fix, causal enum mapping, bias
@@ -103,13 +156,13 @@ round-trip ≤ scale/2.
 
 ## B. ggml Vulkan flash-attention (live + model campaign; detail in `FINDINGS.md`)
 
-### B1. "f32acc" path stores f16-quantized outputs — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
+### B1. [Lean] "f32acc" path stores f16-quantized outputs — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
 - Every nonzero O cell in all 60 device dumps lies on the f16 grid although binding 5 is
   `float`: `Of` is `FLOAT_TYPEV4` (f16) and `FLOAT_TYPE(Lfrcp)` casts
   (`flash_attn.comp:189,821`). Error up to **8616 f32-ULPs** vs f64-correct.
 - **code** ✅ source · **repro** ✅ all dumps (grid check) — not yet reported upstream.
 
-### B2. `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M); mechanism decomposition: all instructions correctly rounded, the ~2^-13 is data-side (§8.13, §8.16)**
+### B2. [Lean] `Lfrcp → OpFConvert %half` rounding anomaly — **REPRODUCED (Intel + NVIDIA + AMD 780M); mechanism decomposition: all instructions correctly rounded, the ~2^-13 is data-side (§8.13, §8.16)**
 - `[0,-2]`-score rows take an RTZ-like value (position 1048.576 → 1048) while 19 other
   rows (incl. near-halfway .905/.99) prove RNE on the same instruction; **bit-identical on
   Mesa/Intel, Mesa/AMD RADV (780M) and NVIDIA proprietary**; narrowed: the Q8 dequant
@@ -149,11 +202,11 @@ round-trip ≤ scale/2.
   ad-hoc files under the gitignored `fixtures/shapes/`); the threshold sweep is
   `spir-v/run_amd_radv_b2_sweep_in_podman.sh` (`FINDINGS.md` §8.13).
 
-### B3. `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
+### B3. [Lean] `split_kv=0` → silent all-zero output — **CONFIRMED · REPRODUCED (Intel + NVIDIA + AMD 780M)**
 - KV loop never executes for any KV → `O = 0` silently (F16 and Q8 alike). Production
   ggml push uses `split_kv = 1`; not a production bug, a silent-corruption trap.
 
-### B4. Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths; AMD 780M scalar + cm1)**
+### B4. [Lean] Reads past the logical KV tensor when `KV % Bc != 0` (and `Clamp = 0`) — **CONFIRMED · REPRODUCED (RTX 3060, both paths; AMD 780M scalar + cm1)**
 - The KV column loop rounds up to a whole `Bc` tile (`end_j = CEIL_DIV(min(KV,
   split_kv), Bc)`), so with `KV_bounds_check` off (the audited instances) the shader
   reads **K/V rows beyond the logical KV tensor**. Twin fixtures `kv100`/`kv100z`
@@ -181,7 +234,7 @@ round-trip ≤ scale/2.
   same as scalar. Evidence: `FINDINGS.md` §8.14,
   `spir-v/run_amd_radv_cm1_campaign_in_podman.sh`.
 
-### B5. `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060); UB not reproduced on AMD RADV 780M**
+### B5. [Lean] `nek2 > neq2` → integer division by zero → reproducible `VK_ERROR_DEVICE_LOST` — **CONFIRMED · REPRODUCED (RTX 3060); UB not reproduced on AMD RADV 780M**
 - A push with `nek2 > neq2` drives `rk2 = neq2 / nek2` to **0**, so the subsequent
   `iq2 / rk2` is division-by-zero UB → the device is lost, reproducibly (evidence
   `live/out/div0_ub.log`). Production is safe only because ggml guarantees K-heads ≤
@@ -249,6 +302,12 @@ reference-vs-implementation idea without the Lean.
 4. Status labels are honest: *CONFIRMED* = all applicable layers passed;
    *VALIDATION GAP* = code-certain, classification judgment; *CONFIRMED (static)* =
    spec-level certain, hardware impact unproven.
+5. **Lean** (audit tier): every audit bug class also carries a machine-checked
+   divergence theorem (`spir-v/lean/SpirvFA/AuditClasses.lean`; axiom dependencies
+   printed by `spir-v/lean/checks.lean` — all sorryAx-free): the implementation's law
+   and the intended law as definitions, the divergence as a theorem with a concrete
+   witness. This confirms the *mechanism* independently of any GPU; it does not replace
+   hardware reproduction.
 
 ## E. Open follow-ups
 
@@ -533,7 +592,7 @@ on 2026-12-26** (full log: `repro/wave2/logs/independent-verification-20261226.l
 every value matched the registered numbers exactly, and the vendored repo-relative
 copies of the repro scripts were spot-checked to run from this repo).
 
-### H1 (= BUG-1, HIGH) — autotune cache key omits `STAGE` → causal fwd silently wrong after a non-causal autotune — **CONFIRMED · REPRODUCED**
+### H1. [Audit] (= BUG-1, HIGH) — autotune cache key omits `STAGE` → causal fwd silently wrong after a non-causal autotune — **CONFIRMED · REPRODUCED**
 `06-fused-attention.py:174`: `key=["N_CTX","HEAD_DIM","FP8_OUTPUT","warp_specialize"]` — no
 `STAGE`; triton's autotuner only prunes on cache *miss*, so a causal call reuses the
 non-causal config (e.g. `BLOCK_M < BLOCK_N`) chosen for the same `N_CTX` → causal off-band
@@ -542,8 +601,14 @@ max_err **1.116** (same config legal for non-causal: 9.8e-4). **Independent corr
 open upstream PR #12495** (EthanZhong02, 2026-10-26, unmerged at HEAD) describes the
 identical root cause with an RTX 3090 repro — pre-dates our audit; we add the exact key
 line + a deterministic forced-cache repro on a second GPU.
+- **Lean** ✅ (`AuditClasses.lean` §7 cache-key): `h1_key_omits_stage` — the implemented
+  key is non-injective: two configs differing *only* in `stage` share a key (witness:
+  stage 0 vs 1, same block shape; **axiom-free**, `decide`). Non-injectivity *is* the
+  bug: the cached launch binds the wrong pipeline depth. Fix theorem
+  `h1_fix_injective_stage` proves the proposed key restores injectivity in `stage`
+  (axiom-free).
 
-### H2 (= BUG-2, HIGH) — `N_CTX % BLOCK_M != 0` → OOB writes + head/batch aliasing + fake-key dilution — **CONFIRMED · REPRODUCED**
+### H2. [Audit] (= BUG-2, HIGH) — `N_CTX % BLOCK_M != 0` → OOB writes + head/batch aliasing + fake-key dilution — **CONFIRMED · REPRODUCED**
 Three mechanisms, one root (no tail handling in forward): unmasked epilogue `tl.store` to
 `M` (`:243-244`) writes past the `Z*H*N_CTX` tensor (**458 guard floats overwritten** across
 5 seqlens, re-executed here); flat-descriptor aliasing overwrites head/batch `h+1`'s first
@@ -552,39 +617,68 @@ rows with head `h`'s OOB rows (H=2 causal: rows 0–27 wrong, err **1.446** = ex
 from zero-filled/aliased fake keys (err 0.04–0.34). No upstream issue found; not in
 TensorLean's table. Repro: `repro/wave2/test_triton_tutorial.py tails`, `debug_isolate.py`,
 `test_triton_fillin.py`.
+- **Lean** ✅ (`AuditClasses.lean` §2 bound/tail): the flat epilogue descriptor law
+  `flatCell` is modelled exactly and all three mechanisms are theorems —
+  `h2_epilogue_store_past_buffer` (cell 548 lands past the 512-cell buffer),
+  `h2_epilogue_oob_batch_aliases_next_head`, `h2_epilogue_oob_row_aliases_next_batch`
+  (all **axiom-free**, `decide`). Same ragged-tail law as A2/B4.
 
-### H3 (= BUG-3, MED-HIGH) — causal stage-2 mask uses `-1.0e6` instead of `-inf` (`:74`) — **CONFIRMED · REPRODUCED**
+### H3. [Audit] (= BUG-3, MED-HIGH) — causal stage-2 mask uses `-1.0e6` instead of `-inf` (`:74`) — **CONFIRMED · REPRODUCED**
 Finite mask penalty applied before the running max: once a masked future key's scaled score
 exceeds the best visible score by >1e6, `m_ij` comes from masked entries → row 0 output
 `[0,0,0,0]` vs reference `[5,5,5,5]` (err **5.0**) — re-executed here at both `scale=100`
 and the **default** `sm_scale=0.5` with fp16-legal values (`k=30000`). Same bug class as
 wave-1's SageAttention A1 / Sage#419 (finite mask constant) — extends the pattern to a new
 codebase. No upstream triton issue found.
+- **Lean** ✅ (`AuditClasses.lean` §1 mask-constant): covered by the class law
+  `softmax_add_const` — H3 is the same finite-mask mechanism as A1, proved generally
+  for every exact-`Rat` row; the law *is* the mechanism, so no separate witness is
+  needed (the audit's err-5.0 row remains the concrete empirical instance).
 
-### H4 (= BUG-4, MED) — backward pre-scales K in fp16 (`:590`) → root cause of open upstream #5971 — **CONFIRMED · REPRODUCED**
+### H4. [Audit] (= BUG-4, MED) — backward pre-scales K in fp16 (`:590`) → root cause of open upstream #5971 — **CONFIRMED · REPRODUCED**
 `arg_k = arg_k * (ctx.sm_scale * RCP_LN2)` rounds in fp16 (ulp grows with magnitude), so
 `q·arg_k` carries ~1% error for `|k·scale| ≳ 10`; forward avoids this by scaling in fp32
 *after* the dot (`:79`). Re-executed on #5971's exact input: dq **0.322** / dv **0.270** vs
 fp64, while the tutorial's own fp16 reference is within 0.0197 (kernel is 13.6× worse than
 fp16 noise); switching to `sm_scale=2·ln2` (exact fp16 pre-scale) drops dv 20× to 0.0134.
 Upstream #5971 (open since 2025-02) has **no root cause** — ours is the missing diagnosis.
+- **Lean** ✅ (`AuditClasses.lean` §6 precision-contract): `h4_asymmetry` — the
+  backward pre-scale is not the forward post-scale as a function of the scale factors
+  (witness `⟨1, ⅓⟩`: `floor(1 · ⅓) = 0 ≠ ⅓`; `native_decide`), and `h4_control_exact`
+  proves the audit's `2·ln2` control: when the product is exactly representable in the
+  coarse format the pre-scale error vanishes (axioms: propext, Classical.choice,
+  Quot.sound). The mechanism — a coarser format loses the product — is format-
+  independent; `Rat.floor` stands in for fp16 RNE.
 
-### H5 (= BUG-5, MED) — `HEAD_DIM=16` claimed supported (`:512`) but cannot run — **CONFIRMED · REPRODUCED**
+### H5. [Audit] (= BUG-5, MED) — `HEAD_DIM=16` claimed supported (`:512`) but cannot run — **CONFIRMED · REPRODUCED**
 `assert HEAD_DIM_K in {16,...}` vs `tl.static_assert(BLOCK_N <= HEAD_DIM)` (`:188`) with
 `BLOCK_N ∈ {32,64,128}` — every config violates it for D=16; re-executed here
 (`CompileTimeAssertionFailure`, causal + non-causal). No upstream issue found.
+- **Lean** ✅ (`AuditClasses.lean` §8 support-matrix): `h5_support_gap` — `HEAD_DIM=16`
+  is claimed but infeasible: no `BLOCK_N ∈ {32,64,128}` satisfies `BLOCK_N ≤ 16`
+  (`decide`; axioms: propext, Quot.sound); `h5_fix_consistency` proves that after
+  dropping 16 every claimed head dim is feasible (axiom-free).
 
-### H6 (= BUG-6, MED) — backward hard-codes `NUM_STAGES=5` (`:585`) → OutOfResources on all consumer GPUs for D≥128 — **CONFIRMED · REPRODUCED**
+### H6. [Audit] (= BUG-6, MED) — backward hard-codes `NUM_STAGES=5` (`:585`) → OutOfResources on all consumer GPUs for D≥128 — **CONFIRMED · REPRODUCED**
 sm_86 shared-mem limit 101376 B: D=128 needs **109568 B**, D=256 needs 218112 B —
 re-executed here with the exact numbers (`OutOfResources ... Required: 109568, Hardware
 limit: 101376`). A100/H100 CI masks it; blocks the tutorial's headline config on the exact
 audience a tutorial serves. No matching upstream issue found.
+- **Lean** ✅ (`AuditClasses.lean` §9 hardware-budget): `h6_oor_on_consumer`
+  (109568 > 101376 ∧ 218112 > 101376, **axiom-free**), `h6_datacenter_fits`
+  (A100's 192 KiB masks it — the audit's cross-vendor control; axiom-free), and the
+  class law `h6_stage_scales_budget`: the shared-memory requirement is monotone in
+  pipeline depth, so a hardcoded stage count *is* a hardcoded memory budget
+  (axiom-free).
 
-### H7 (= BUG-7, MED-LOW) — forward accepts invalid inputs, returns silent garbage — **CONFIRMED · REPRODUCED**
+### H7. [Audit] (= BUG-7, MED-LOW) — forward accepts invalid inputs, returns silent garbage — **CONFIRMED · REPRODUCED**
 Descriptors hard-code contiguity + equal q/k/v shapes; no validation. Re-executed here:
 non-contiguous q → **no assert, max_err 5.94**; k/v seqlen 2× q → runs silently; GQA
 (k/v half heads) → 31232 NaNs, no error. Backward's stride asserts fire only after the
 wrong forward already ran.
+- **Lean** ✅ (`AuditClasses.lean` §3 validation): `h7_validation_gap` — even the
+  FA2 #3257-style `qo ≤ kv` predicate is strictly weaker than the spec requirement
+  `qo = kv` (witness `⟨4, 8⟩`; **axiom-free**). Same class law as A3 (§3).
 
 ### H-notes (verified refinements of the audit's "minor" list)
 - **S-1 refinement (found during verification):** the audit's note says "torch 2.14
