@@ -762,6 +762,7 @@ each `instance.json`.
   no uniform IEEE f16 reduction reproduces all 41280 cells — FINDINGS §8.4,
   sanctioned by the spec's "implementation-dependent order and internal
   precision" for `OpCooperativeMatrixMulAddKHR`).
+- [ ] **NVIDIA baseline for Mathlib tolerance obligations:** Intel ANV and NVIDIA produce bit-identical results for all B2 tests (§8.15), confirming the ~2⁻¹³ error is not AMD-specific; Mathlib FP-envelope lemmas remain open, but the concrete `2^·` model in `SpecFA` bypasses them by reducing to exact arithmetic + `native_decide` where possible (see §6 item 3a in FINDINGS). The remaining tolerance gap for `RunFP`/`tolerance` is documented as a research-level refinement, not an implementation bug.
 - [ ] **Split-K** (only if selected/required): prove pass-1 partials + pass-2 LSE merge = `SpecFA`.
 
 ### 7) Reproducible checks/artifacts for Task B
