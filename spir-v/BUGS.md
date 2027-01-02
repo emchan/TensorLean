@@ -25,6 +25,7 @@ result logs in `bugs-reproduced/repro/wave2/`, audited tutorial file in
 
 Feynman-style first-principles explanations of every bug (how found, proof chain,
 why wrong, fix, why the fix is correct): `proof-first-principles.md`.
+One-line-per-bug overview with the Lean proof for each: `BUG-SUMMARY.md`.
 
 ---
 
